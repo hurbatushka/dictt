@@ -1,6 +1,6 @@
 //! WH_KEYBOARD_LL hook on its own thread with a message loop.
 use std::sync::OnceLock;
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, KBDLLHOOKSTRUCT, MSG,
@@ -28,8 +28,8 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
 pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
     let _ = CALLBACK.set(Box::new(on_key));
     let _ = std::thread::Builder::new().name("dictt-hotkey".into()).spawn(|| unsafe {
-        let module = GetModuleHandleW(None).ok();
-        if SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), module.map(|m| m.into()), 0).is_err() {
+        let module: HINSTANCE = GetModuleHandleW(None).map(HINSTANCE::from).unwrap_or_default();
+        if SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), module, 0).is_err() {
             log::error!("SetWindowsHookExW failed");
             return;
         }
