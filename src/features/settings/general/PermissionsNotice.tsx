@@ -16,7 +16,7 @@ export function PermissionsNotice() {
     <Notice
       icon={<IconInfo />}
       title="Нужны разрешения"
-      description={`${what}. Без них диктовка не заработает.`}
+      description={`${what}. Без них диктовка не заработает. Если галочка у dictt уже стоит, уберите его из списка кнопкой «−» и добавьте снова.`}
       action={
         <Button
           variant="secondary"
