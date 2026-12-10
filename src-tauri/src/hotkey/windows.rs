@@ -13,6 +13,13 @@ static CALLBACK: OnceLock<Callback> = OnceLock::new();
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        // skip keys typed by programs (dictt's own text insertion) and the fake
+        // Left Ctrl that Windows sends with Right Alt (AltGr) on many layouts
+        let injected = info.flags.0 & 0x10 != 0; // LLKHF_INJECTED
+        let altgr_ctrl = info.vkCode == 0xA2 && info.scanCode & 0x200 != 0;
+        if injected || altgr_ctrl {
+            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+        }
         let down = match wparam.0 as u32 {
             WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
             WM_KEYUP | WM_SYSKEYUP => Some(false),

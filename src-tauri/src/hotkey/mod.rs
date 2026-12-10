@@ -76,7 +76,17 @@ pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) 
         out: Box::new(out),
     });
     if HUB.set(hub.clone()).is_ok() {
-        platform::spawn(move |code, down| hub.key_event(code, down));
+        // The OS callback must return at once (Windows drops a slow low-level hook,
+        // macOS disables a slow tap), so key handling runs on its own thread.
+        let (tx, rx) = mpsc::channel::<(u32, bool)>();
+        let _ = std::thread::Builder::new().name("dictt-hotkey-hub".into()).spawn(move || {
+            for (code, down) in rx {
+                hub.key_event(code, down);
+            }
+        });
+        platform::spawn(move |code, down| {
+            let _ = tx.send((code, down));
+        });
     }
 }
 
