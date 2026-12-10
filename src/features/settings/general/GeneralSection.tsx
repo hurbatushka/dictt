@@ -1,5 +1,6 @@
 import { Slider, Switch, Tabs } from "../../../shared/ds";
 import type { Language, Mode } from "../../../shared/settings";
+import { isMac } from "../indicator/FullscreenField";
 import { RowGroup, type RowItem } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import { HotkeyField } from "./HotkeyField";
@@ -67,9 +68,12 @@ export function GeneralSection({ settings: s, update }: SectionProps) {
           toggle(
             "Запускать вместе с системой",
             "launchAtLogin",
-            "dictt тихо появится в строке меню",
+            isMac ? "dictt тихо появится в строке меню" : "dictt тихо появится в трее",
           ),
-          toggle("Значок в Dock", "showInDock", "Обычно dictt живёт только в строке меню"),
+          // Dock есть только на Mac; на Windows dictt и так живёт в трее
+          ...(isMac
+            ? [toggle("Значок в Dock", "showInDock", "Обычно dictt живёт только в строке меню")]
+            : []),
         ]}
       />
       <RowGroup

@@ -40,6 +40,8 @@ type Commands = {
   get_settings: { args: undefined; ret: Settings };
   set_settings: { args: { settings: Settings }; ret: Settings };
   capture_hotkey: { args: undefined; ret: Hotkey };
+  cancel_hotkey_capture: { args: undefined; ret: undefined };
+  hotkey_from_code: { args: { code: number }; ret: Hotkey };
   permissions_status: { args: undefined; ret: Permissions };
   open_permission_settings: { args: { kind: PermissionKind }; ret: undefined };
   open_logs: { args: undefined; ret: undefined };
@@ -110,6 +112,8 @@ const fallbacks: {
     emitLocal("settings://changed", memory);
     return memory;
   },
+  cancel_hotkey_capture: async () => {},
+  hotkey_from_code: async ({ code }) => ({ code, label: `Клавиша ${code}` }),
   capture_hotkey: async () => {
     await sleep(900);
     return { code: 58, label: "Левый ⌥ Option" };
@@ -162,6 +166,8 @@ export const api = {
   getSettings: () => invoke("get_settings"),
   setSettings: (settings: Settings) => invoke("set_settings", { settings }),
   captureHotkey: () => invoke("capture_hotkey"),
+  cancelHotkeyCapture: () => invoke("cancel_hotkey_capture"),
+  hotkeyFromCode: (code: number) => invoke("hotkey_from_code", { code }),
   permissionsStatus: () => invoke("permissions_status"),
   openPermissionSettings: (kind: PermissionKind) => invoke("open_permission_settings", { kind }),
   openLogs: () => invoke("open_logs"),

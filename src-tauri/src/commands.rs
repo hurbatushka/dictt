@@ -67,6 +67,19 @@ pub async fn capture_hotkey() -> Result<Hotkey, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Ends a capture early: the settings window caught the key itself.
+#[tauri::command]
+pub fn cancel_hotkey_capture() {
+    hotkey::cancel_capture();
+}
+
+/// Builds a hotkey from a platform key code caught by the settings window.
+#[tauri::command]
+pub fn hotkey_from_code(code: u32) -> Hotkey {
+    log::info!("hotkey capture: window caught code {code}");
+    Hotkey { code, label: hotkey::label(code) }
+}
+
 #[tauri::command]
 pub fn get_model_info() -> asr::ModelInfo {
     asr::model_info()

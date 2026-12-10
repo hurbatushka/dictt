@@ -99,7 +99,9 @@ pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) 
 }
 
 pub fn configure(s: &Settings) {
-    CODE.store(s.hotkey.code, std::sync::atomic::Ordering::Relaxed);
+    if CODE.swap(s.hotkey.code, std::sync::atomic::Ordering::Relaxed) != s.hotkey.code {
+        log::info!("hotkey set to code {} ({})", s.hotkey.code, s.hotkey.label);
+    }
     if let Some(h) = HUB.get()
         && let Ok(mut st) = h.st.lock() {
             st.code = s.hotkey.code;
@@ -129,11 +131,25 @@ pub fn capture(timeout: Duration) -> Result<Hotkey, String> {
     let hub = HUB.get().ok_or("hotkey listener is not running")?;
     let (tx, rx) = mpsc::channel();
     hub.st.lock().map_err(|e| e.to_string())?.capture = Some(tx);
+    log::info!("hotkey capture: waiting for a key");
     let r = rx.recv_timeout(timeout).map_err(|_| "Время вышло".to_string());
     if let Ok(mut st) = hub.st.lock() {
         st.capture = None;
     }
+    match &r {
+        Ok(h) => log::info!("hotkey capture: got code {} ({})", h.code, h.label),
+        Err(_) => log::warn!("hotkey capture: no key from the system hook"),
+    }
     r
+}
+
+/// Stops a running capture (the settings window caught the key itself).
+pub fn cancel_capture() {
+    if let Some(hub) = HUB.get()
+        && let Ok(mut st) = hub.st.lock()
+    {
+        st.capture = None;
+    }
 }
 
 pub fn label(code: u32) -> String {

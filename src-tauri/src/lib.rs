@@ -37,6 +37,8 @@ pub fn run() {
             commands::get_settings,
             commands::set_settings,
             commands::capture_hotkey,
+            commands::cancel_hotkey_capture,
+            commands::hotkey_from_code,
             commands::get_model_info,
             commands::permissions_status,
             commands::open_permission_settings,

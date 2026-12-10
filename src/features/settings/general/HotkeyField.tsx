@@ -1,7 +1,33 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../../shared/api";
 import type { Hotkey } from "../../../shared/settings";
+import { isMac } from "../indicator/FullscreenField";
 import { FieldBlock } from "../Section";
+
+/** Windows virtual-key codes for KeyboardEvent.code: the window's own fallback when the system hook is silent. */
+function windowsVk(code: string): number | undefined {
+  const fixed: Record<string, number> = {
+    AltLeft: 0xa4,
+    AltRight: 0xa5,
+    ControlLeft: 0xa2,
+    ControlRight: 0xa3,
+    ShiftLeft: 0xa0,
+    ShiftRight: 0xa1,
+    MetaLeft: 0x5b,
+    MetaRight: 0x5c,
+    CapsLock: 0x14,
+    Space: 0x20,
+    Escape: 0x1b,
+  };
+  if (code in fixed) return fixed[code];
+  const letter = code.match(/^Key([A-Z])$/);
+  if (letter) return letter[1].charCodeAt(0);
+  const digit = code.match(/^Digit(\d)$/);
+  if (digit) return 0x30 + Number(digit[1]);
+  const f = code.match(/^F(\d{1,2})$/);
+  if (f && Number(f[1]) >= 1 && Number(f[1]) <= 24) return 0x6f + Number(f[1]);
+  return undefined;
+}
 
 export function HotkeyField({
   hotkey,
@@ -11,20 +37,43 @@ export function HotkeyField({
   onChange: (h: Hotkey) => void;
 }) {
   const [waiting, setWaiting] = useState(false);
+  const [missed, setMissed] = useState(false);
+  const done = useRef(true);
 
-  const capture = async () => {
-    setWaiting(true);
-    try {
-      onChange(await api.captureHotkey());
-    } catch {
-      // таймаут или отмена: оставляем прежнюю клавишу
-    } finally {
-      setWaiting(false);
-    }
+  const finish = (h: Hotkey | null) => {
+    if (done.current) return;
+    done.current = true;
+    setWaiting(false);
+    if (h) onChange(h);
+    setMissed(!h);
   };
 
+  const capture = () => {
+    done.current = false;
+    setMissed(false);
+    setWaiting(true);
+    api.captureHotkey().then(finish, () => finish(null));
+  };
+
+  // Windows: the settings window also listens, in case the system hook misses the key.
+  useEffect(() => {
+    if (!waiting || isMac) return;
+    const onKey = (e: KeyboardEvent) => {
+      const vk = windowsVk(e.code);
+      e.preventDefault();
+      if (vk === undefined || done.current) return;
+      api.cancelHotkeyCapture();
+      api.hotkeyFromCode(vk).then(finish, () => finish(null));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
   return (
-    <FieldBlock label="Горячая клавиша">
+    <FieldBlock
+      label="Горячая клавиша"
+      hint={missed ? "Не поймал нажатие. Нажми на поле и сразу нажми нужную клавишу." : undefined}
+    >
       <button
         type="button"
         className="hotkey-btn"
