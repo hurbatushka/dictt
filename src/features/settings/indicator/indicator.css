@@ -144,3 +144,31 @@
   background: #1b1d22;
   overflow: hidden;
 }
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--art-space-3);
+}
+.look__screen {
+  aspect-ratio: 3 / 2;
+  background: #15171b;
+}
+/* превью в плитке: индикатор помельче, чтобы все виды поместились */
+.look__screen .ind-stage:not([data-edge="true"]) .ind {
+  scale: 0.8;
+}
+.look__screen .ind-stage[data-edge="true"] .ind {
+  --edge-radius: 7px;
+}
+.look__screen .edge__glow {
+  padding: calc(4px + var(--ew) * 10px);
+  filter: blur(calc(4px + var(--ew) * 6px));
+}
+.look__screen .edge__ring {
+  padding: calc(1px + var(--ew) * 2px);
+}
+.ind-col[data-off] > :not(:last-child) {
+  opacity: 0.4;
+  transition: opacity 160ms;
+}

@@ -18,13 +18,48 @@ function cellCount(s: IndicatorSettings) {
   const island = s.position === "island";
   if (s.look === "bars") return island ? 5 : 7;
   if (s.look === "matrix") return (island ? 12 : s.position === "notch" ? 20 : 22) * ROWS;
+  if (s.look === "wave") return 1;
   return 2;
+}
+
+/** Содержимое ind__viz для каждого вида. */
+function Cells({ look, n }: { look: IndicatorSettings["look"]; n: number }) {
+  if (look === "blob")
+    return (
+      <>
+        <i className="orb__glow" />
+        <i className="orb__body">
+          <i className="orb__blob orb__blob--a" />
+          <i className="orb__blob orb__blob--b" />
+          <i className="orb__blob orb__blob--c" />
+          <i className="orb__shine" />
+        </i>
+      </>
+    );
+  if (look === "wave") return <canvas className="ind__wave" />;
+  if (look === "edge")
+    return (
+      <>
+        <i className="edge__glow" />
+        <i className="edge__ring" />
+      </>
+    );
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: статичный набор ячеек
+        <i key={i} className={look === "bars" ? "ind__bar" : "ind__dot"} />
+      ))}
+    </>
+  );
 }
 
 export function Indicator({ settings, state: given, level, demo = false }: Props) {
   const state = demo ? "listening" : given;
   const { position, look, color, background, opacity } = settings;
-  const black = position === "notch" || position === "island";
+  const edge = look === "edge";
+  // свечение по краям не зависит от места: рамка всего экрана
+  const black = !edge && (position === "notch" || position === "island");
   const n = cellCount(settings);
   const viz = useRef<HTMLDivElement>(null);
   const { exiting, enterKey } = useLifecycle(state, demo);
@@ -34,36 +69,26 @@ export function Indicator({ settings, state: given, level, demo = false }: Props
   const style = { "--c": colorOf(color).rgb, "--op": opacity / 100 } as CSSProperties;
 
   return (
-    <div className="ind-stage" data-top={black} data-demo={demo || undefined}>
+    <div className="ind-stage" data-top={black} data-edge={edge} data-demo={demo || undefined}>
       <div
         key={enterKey}
         className="ind"
-        data-pos={position}
+        data-pos={edge ? "edge" : position}
         data-look={look}
-        data-bg={black ? "dark" : background}
+        data-bg={black ? "dark" : look === "blob" || edge ? "none" : background}
         data-black={black}
         data-state={state}
         data-exiting={exiting}
         style={style}
       >
-        {position === "island" && (
+        {position === "island" && !edge && (
           <div className="ind__ear">
             <span className="ind__rec" />
             <span className="ind__time">{time}</span>
           </div>
         )}
         <div ref={viz} className="ind__viz" data-look={look}>
-          {look === "blob" ? (
-            <>
-              <i className="ind__ring" />
-              <i className="ind__core" />
-            </>
-          ) : (
-            Array.from({ length: n }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: статичный набор ячеек
-              <i key={i} className={look === "bars" ? "ind__bar" : "ind__dot"} />
-            ))
-          )}
+          <Cells look={look} n={n} />
         </div>
       </div>
     </div>

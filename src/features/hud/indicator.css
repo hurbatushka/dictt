@@ -44,8 +44,12 @@
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.6));
 }
 .ind[data-look="blob"][data-pos]:not([data-pos="notch"]):not([data-pos="island"]) {
-  width: 22px;
+  width: 44px;
+  height: 44px;
   padding: 0;
+}
+.ind[data-look="wave"]:not([data-pos="notch"]):not([data-pos="island"]) {
+  width: 84px;
 }
 
 .ind[data-black="true"] {
@@ -99,10 +103,29 @@
   height: auto;
 }
 .ind__viz[data-look="blob"] {
+  --size: 44px;
+  --ol: 0;
+  --oa: 0;
+  --ob: 0;
+  --oc: 0;
   position: relative;
-  width: 14px;
-  height: 14px;
-  justify-content: center;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+}
+.ind[data-pos="notch"] .ind__viz[data-look="blob"],
+.ind[data-pos="island"] .ind__viz[data-look="blob"] {
+  --size: 24px;
+}
+.ind__viz[data-look="wave"] {
+  width: 64px;
+  height: 18px;
+}
+.ind__wave {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .ind__bar {
   display: block;
@@ -129,19 +152,147 @@
   box-shadow: 0 0 4px rgba(var(--c), 0.7);
   opacity: var(--on, 0);
 }
-.ind__ring {
+/* ── Капля: шар в стиле AudioOrb из Direcby ── */
+.orb__glow {
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--c), 0.9) 0%, transparent 65%);
+  filter: blur(calc(var(--size) * 0.12));
+  opacity: calc(0.3 + var(--ol) * 0.7);
+  transform: scale(calc(1 + var(--ol) * 0.45));
+}
+.orb__body {
+  position: relative;
+  display: block;
+  width: 66%;
+  height: 66%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 120%, rgba(var(--c), 0.55) 0%, #0d0e10 72%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.5),
+    0 3px 10px -3px rgba(0, 0, 0, 0.8);
+  transform: scale(calc(1 + var(--ol) * 0.14));
+  animation: orb-spin 14s linear infinite;
+}
+.orb__body::after {
+  content: "";
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: rgba(var(--c), 0.3);
+  background: radial-gradient(circle at 50% 55%, transparent 35%, rgba(0, 0, 0, 0.35) 100%);
 }
-.ind__core {
-  position: relative;
-  width: 7px;
-  height: 7px;
+.orb__blob {
+  position: absolute;
+  width: 70%;
+  height: 70%;
   border-radius: 50%;
+  filter: blur(calc(var(--size) * 0.07));
+  mix-blend-mode: screen;
+}
+.orb__blob--a {
+  left: 15%;
+  top: 40%;
   background: rgb(var(--c));
-  box-shadow: 0 0 4px rgba(var(--c), 0.7);
+  transform: scale(calc(0.7 + var(--oa) * 0.55));
+  opacity: calc(0.55 + var(--oa) * 0.35);
+}
+.orb__blob--b {
+  left: -6%;
+  top: 2%;
+  background: #ff4d8d;
+  transform: translate(calc(var(--ob) * 18%), calc(var(--ob) * 10%))
+    scale(calc(0.6 + var(--ob) * 0.6));
+  opacity: calc(0.3 + var(--ob) * 0.45);
+}
+.orb__blob--c {
+  right: -8%;
+  top: 0;
+  background: #5ad8ff;
+  transform: translate(calc(var(--oc) * -16%), calc(var(--oc) * 14%))
+    scale(calc(0.5 + var(--oc) * 0.7));
+  opacity: calc(0.25 + var(--oc) * 0.5);
+}
+.orb__shine {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(60% 40% at 35% 18%, rgba(255, 255, 255, 0.38), transparent 70%);
+  animation: orb-spin 14s linear infinite reverse;
+}
+@keyframes orb-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ── Края экрана: переливающаяся рамка, как у новой Siri ── */
+.ind-stage[data-edge="true"] {
+  align-items: stretch;
+}
+.ind[data-look="edge"] {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border-radius: var(--edge-radius, 12px);
+  animation: edge-in 300ms ease-out both;
+}
+.ind[data-look="edge"][data-exiting="true"] {
+  animation: edge-out 360ms ease-in both;
+}
+.ind__viz[data-look="edge"] {
+  --ew: 0.3;
+  --ang: 0deg;
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-radius: inherit;
+}
+.edge__ring,
+.edge__glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--ang),
+    rgb(var(--c)),
+    #ff4d8d,
+    #a77bff,
+    #5ad8ff,
+    #ffc43d,
+    rgb(var(--c))
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+.edge__ring {
+  padding: calc(2px + var(--ew) * 5px);
+  opacity: 0.95;
+}
+.edge__glow {
+  padding: calc(8px + var(--ew) * 26px);
+  filter: blur(calc(10px + var(--ew) * 14px));
+  opacity: calc(0.35 + var(--ew) * 0.5);
+}
+.ind-stage[data-demo] .ind[data-look="edge"] {
+  --edge-radius: 10px;
+}
+@keyframes edge-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes edge-out {
+  to {
+    opacity: 0;
+  }
 }
 
 .ind[data-state="error"] {
@@ -199,7 +350,9 @@
     opacity: 0;
   }
   .ind__rec,
-  .ind[data-state="error"] .ind__viz {
+  .ind[data-state="error"] .ind__viz,
+  .orb__body,
+  .orb__shine {
     animation: none;
   }
 }

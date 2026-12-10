@@ -12,23 +12,73 @@
 }
 .brand {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--art-space-2-5);
+  min-width: 0;
   padding: var(--art-space-1);
 }
 .brand__mark {
+  --lv: 0;
+  position: relative;
   display: grid;
+  flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--art-radius-sm);
-  background: var(--art-accent);
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #ffd56b 0%, var(--art-accent) 55%, #f2a516 100%);
   color: var(--art-accent-ink);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 0 0 1px rgba(0, 0, 0, 0.25),
+    0 0 calc(4px + var(--lv) * 22px) calc(var(--lv) * 4px)
+    rgba(255, 196, 61, calc(0.15 + var(--lv) * 0.55));
+  transform: scale(calc(1 + var(--lv) * 0.08));
+  transition:
+    box-shadow 120ms linear,
+    transform 120ms linear;
 }
-.brand__text {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
+/* блик, пробегающий по значку раз в несколько секунд */
+.brand__mark::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    105deg,
+    transparent 40%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 60%
+  );
+  translate: -70% 0;
+  animation: brand-sheen 6s ease-in-out 1.2s infinite;
+  pointer-events: none;
+}
+.brand[data-live="true"] .brand__mark::after {
+  animation-duration: 1.6s;
+}
+.brand__word {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--art-fg);
+}
+@keyframes brand-sheen {
+  0%,
+  70% {
+    translate: -70% 0;
+  }
+  100% {
+    translate: 70% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand__mark::after {
+    animation: none;
+  }
 }
 .dot-new {
   width: 8px;
@@ -75,19 +125,25 @@
   min-width: 200px;
   padding: var(--art-space-2-5) var(--art-space-4);
   border: 1px solid var(--art-border);
+  border-bottom-width: 3px;
   border-radius: var(--art-radius-md);
-  background: var(--art-bg-raised);
+  background: linear-gradient(180deg, var(--art-bg-raised-2) 0%, var(--art-bg-raised) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: var(--art-fg);
   font: inherit;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   text-align: left;
   transition:
     border-color 160ms,
-    background 160ms;
+    translate 90ms,
+    border-bottom-width 90ms;
 }
-.hotkey-btn:hover {
-  background: var(--art-bg-raised-2);
+/* как настоящая клавиша: проседает при нажатии */
+.hotkey-btn:active {
+  translate: 0 2px;
+  border-bottom-width: 1px;
+  margin-bottom: 2px;
 }
 .hotkey-btn:focus-visible {
   box-shadow: var(--art-focus-ring);
@@ -95,4 +151,27 @@
 .hotkey-btn[data-waiting="true"] {
   border-color: var(--art-accent);
   color: var(--art-accent);
+  animation: hotkey-wait 1.2s ease-in-out infinite;
+}
+@keyframes hotkey-wait {
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 196, 61, 0.18);
+  }
+}
+
+/* плавная смена раздела */
+.settings__main > * {
+  animation: sec-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes sec-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings__main > *,
+  .hotkey-btn[data-waiting="true"] {
+    animation: none;
+  }
 }

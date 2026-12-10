@@ -4,14 +4,10 @@ import { Indicator } from "../../hud/Indicator";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import { ColorSwatches } from "./ColorSwatches";
 import { FullscreenField, isMac } from "./FullscreenField";
+import { LookGrid } from "./LookGrid";
 import { PositionGrid } from "./PositionGrid";
 import "./indicator.css";
 
-const LOOKS = [
-  { value: "matrix", label: "Точки" },
-  { value: "bars", label: "Полосы" },
-  { value: "blob", label: "Капля" },
-] as const;
 const BACKGROUNDS = [
   { value: "dark", label: "Тёмный" },
   { value: "glass", label: "Стекло" },
@@ -23,26 +19,34 @@ export function IndicatorSection({ settings, update }: SectionProps) {
   const set = (patch: Partial<IndicatorSettings>, debounce = false) =>
     update({ indicator: { ...ind, ...patch } }, { debounce });
   const black = ind.position === "notch" || ind.position === "island";
+  const ownLook = ind.look === "blob" || ind.look === "edge";
 
   return (
     <Section group="Диктовка" title="Индикатор" lead="Где и как показывать, что идёт запись.">
-      <PositionGrid value={ind.position} onChange={(position) => set({ position })} />
+      <FieldBlock label="Вид">
+        <LookGrid settings={ind} onChange={(look) => set({ look })} />
+      </FieldBlock>
+      {ind.look === "edge" ? (
+        <Text size="xs" tone={3}>
+          Весь край экрана светится, пока вы говорите, как у новой Siri. Место выбирать не нужно.
+        </Text>
+      ) : (
+        <FieldBlock label="Где">
+          <PositionGrid value={ind.position} onChange={(position) => set({ position })} />
+        </FieldBlock>
+      )}
       <div className="ind-cols">
         <div className="ind-col">
-          <FieldBlock label="Вид">
-            <Tabs
-              variant="segmented"
-              items={[...LOOKS]}
-              value={ind.look}
-              onValueChange={(look) => set({ look })}
-              aria-label="Вид индикатора"
-            />
-          </FieldBlock>
-          <FieldBlock label={`Цвет точек · ${colorOf(ind.color).name}`}>
+          <FieldBlock label={`Цвет · ${colorOf(ind.color).name}`}>
             <ColorSwatches value={ind.color} onChange={(color) => set({ color })} />
           </FieldBlock>
         </div>
-        <div className="ind-col">
+        {/* шар и края экрана рисуют себя сами, фон капсулы им не нужен */}
+        <div
+          className="ind-col"
+          data-off={ownLook || undefined}
+          {...(ownLook ? { inert: "" } : {})}
+        >
           <FieldBlock label="Фон капсулы">
             <Tabs
               variant="segmented"
@@ -63,7 +67,9 @@ export function IndicatorSection({ settings, update }: SectionProps) {
             onValueChange={(opacity) => set({ opacity }, true)}
           />
           <Text size="xs" tone={3}>
-            Из чёлки и островок всегда чёрные, как сам вырез. Стекло — для плавающей капсулы.
+            {ownLook
+              ? "У капли и краёв экрана нет капсулы, фон им не нужен."
+              : "Из чёлки и островок всегда чёрные, как сам вырез. Стекло — для плавающей капсулы."}
           </Text>
         </div>
       </div>

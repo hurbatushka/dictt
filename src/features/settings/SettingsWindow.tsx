@@ -9,13 +9,12 @@ import {
   Sidebar,
   SideGroup,
   SideItem,
-  Text,
 } from "../../shared/ds";
-import { Logo } from "../../shared/Logo";
 import { useSettings } from "../../shared/useSettings";
 import { AboutSection } from "./about/AboutSection";
 import { useUpdater } from "./about/useUpdater";
 import { AiSection } from "./ai/AiSection";
+import { Brand } from "./Brand";
 import { DictionarySection } from "./dictionary/DictionarySection";
 import { GeneralSection } from "./general/GeneralSection";
 import { HistorySection } from "./history/HistorySection";
@@ -24,6 +23,8 @@ import { IndicatorSection } from "./indicator/IndicatorSection";
 import type { SectionProps } from "./Section";
 import "./settings.css";
 
+const COLLAPSED_KEY = "dictt.sidebar.collapsed";
+
 type Id = "general" | "indicator" | "ai" | "history" | "dictionary" | "about";
 
 export function SettingsWindow() {
@@ -31,6 +32,11 @@ export function SettingsWindow() {
   const updater = useUpdater();
   const history = useHistory();
   const [active, setActive] = useState<Id>("general");
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
+  const toggleCollapsed = (v: boolean) => {
+    setCollapsed(v);
+    localStorage.setItem(COLLAPSED_KEY, v ? "1" : "0");
+  };
   const props: SectionProps = { settings, update };
 
   const item = (id: Id, label: string, icon: ReactNode, end?: ReactNode) => (
@@ -51,19 +57,9 @@ export function SettingsWindow() {
     <div className="settings">
       <Sidebar
         aria-label="Разделы настроек"
-        head={
-          <div className="brand">
-            <span className="brand__mark">
-              <Logo />
-            </span>
-            <span className="brand__text">
-              <Text weight="semibold">dictt</Text>
-              <Text size="xs" tone={3}>
-                tinyasr · офлайн
-              </Text>
-            </span>
-          </div>
-        }
+        collapsed={collapsed}
+        onCollapsedChange={toggleCollapsed}
+        head={<Brand collapsed={collapsed} />}
       >
         <SideGroup title="Диктовка">
           {item("general", "Основное", <IconSliders />)}
@@ -84,7 +80,7 @@ export function SettingsWindow() {
         <SideGroup title="Приложение">
           {item(
             "about",
-            "О dictt",
+            "О приложении",
             <IconInfo />,
             updater.info?.status === "available" ? (
               <span className="dot-new" role="img" aria-label="Есть обновление" />
@@ -92,7 +88,7 @@ export function SettingsWindow() {
           )}
         </SideGroup>
       </Sidebar>
-      <main className="settings__main">
+      <main className="settings__main" key={active}>
         {active === "general" && <GeneralSection {...props} />}
         {active === "indicator" && <IndicatorSection {...props} />}
         {active === "ai" && <AiSection {...props} />}

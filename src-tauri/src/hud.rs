@@ -13,7 +13,8 @@ fn window_size(s: &Settings) -> (f64, f64) {
         return (320.0, 60.0);
     }
     match s.indicator.look.as_str() {
-        "blob" => (22.0, 22.0),
+        "blob" => (44.0, 44.0),
+        "wave" => (84.0, 26.0),
         "matrix" => ((22.0 * 2.5 + 21.0 * 1.5 + 20.0_f64).ceil(), 26.0),
         _ => ((7.0 * 2.5 + 6.0 * 2.0 + 20.0_f64).ceil(), 26.0),
     }
@@ -38,7 +39,8 @@ fn island(s: &Settings) -> bool {
 
 fn apply_background(w: &WebviewWindow, s: &Settings) {
     let (_, h) = window_size(s);
-    let want = if s.indicator.background == Background::Glass && !island(s) { (h * 5.0) as u32 } else { 0 };
+    let own_look = matches!(s.indicator.look.as_str(), "blob" | "edge");
+    let want = if s.indicator.background == Background::Glass && !island(s) && !own_look { (h * 5.0) as u32 } else { 0 };
     let have = VIBRANCY.load(Ordering::Relaxed);
     if want == have {
         return;
@@ -128,10 +130,11 @@ mod glass {
     }
 }
 
-fn position(app: &AppHandle, w: &WebviewWindow, s: &Settings) {
+/// The monitor under the mouse pointer (the one the user works on), else the primary one.
+fn current_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
     let cursor = app.cursor_position().unwrap_or(PhysicalPosition::new(0.0, 0.0));
     let monitors = app.available_monitors().unwrap_or_default();
-    let mon = monitors
+    monitors
         .iter()
         .find(|m| {
             let (p, z) = (m.position(), m.size());
@@ -141,7 +144,23 @@ fn position(app: &AppHandle, w: &WebviewWindow, s: &Settings) {
                 && cursor.y < (p.y + z.height as i32) as f64
         })
         .cloned()
-        .or_else(|| app.primary_monitor().ok().flatten());
+        .or_else(|| app.primary_monitor().ok().flatten())
+}
+
+fn edge(s: &Settings) -> bool {
+    s.indicator.look == "edge"
+}
+
+/// "Edge" look: the window covers the whole monitor (clicks pass through it).
+fn cover_monitor(app: &AppHandle, w: &WebviewWindow) {
+    let Some(m) = current_monitor(app) else { return };
+    let _ = w.set_size(tauri::PhysicalSize::new(m.size().width, m.size().height));
+    let _ = w.set_position(*m.position());
+}
+
+fn position(app: &AppHandle, w: &WebviewWindow, s: &Settings) {
+    let cursor = app.cursor_position().unwrap_or(PhysicalPosition::new(0.0, 0.0));
+    let mon = current_monitor(app);
     let Some(m) = mon else { return };
     let Ok(size) = w.outer_size() else { return };
     let k = m.scale_factor();
@@ -225,11 +244,17 @@ fn show_now(app: &AppHandle) {
     let Some(w) = app.get_webview_window("hud") else { return };
     let Some(s) = effective(settings::current(app)) else { return };
     let _ = app.emit_to("hud", "hud://position", serde_json::json!({ "position": s.indicator.position }));
-    let (ww, wh) = window_size(&s);
-    let _ = w.set_size(LogicalSize::new(ww, wh));
-    apply_background(&w, &s);
-    position(app, &w, &s);
-    if !order_front(&w, island(&s)) {
+    if edge(&s) {
+        apply_background(&w, &s);
+        cover_monitor(app, &w);
+    } else {
+        let (ww, wh) = window_size(&s);
+        let _ = w.set_size(LogicalSize::new(ww, wh));
+        apply_background(&w, &s);
+        position(app, &w, &s);
+    }
+    // the edge glow goes over the menu bar, like Siri
+    if !order_front(&w, island(&s) || edge(&s)) {
         let _ = w.show();
     }
 }

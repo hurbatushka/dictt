@@ -56,19 +56,99 @@ function paintMatrix(cells: HTMLElement[], f: Frame) {
   });
 }
 
-function paintBlob(cells: HTMLElement[], f: Frame) {
-  const ring = cells[0];
-  if (!ring) return;
-  let s = 1;
-  if (f.state === "listening") s = 1 + 0.55 * clamp(f.level * 1.5);
-  else if (f.state === "processing")
-    s = f.reduced ? 1.2 : 1 + 0.2 * (0.5 + 0.5 * Math.sin(f.t * 4));
-  else if (f.state === "done") s = 1.55;
-  ring.style.transform = `scale(${s.toFixed(3)})`;
+/** Шар в стиле AudioOrb: громкость раскладываем на три «полосы» с разной фазой. */
+function paintOrb(cells: HTMLElement[], f: Frame) {
+  const box = cells[0]?.parentElement;
+  if (!box) return;
+  let l = 0;
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  if (f.state === "listening") {
+    l = clamp(f.level * 1.6);
+    a = l * (0.75 + 0.25 * Math.sin(f.t * 2.1));
+    b = l * (0.55 + 0.45 * Math.sin(f.t * 3.4 + 1.2));
+    c = l * (0.5 + 0.5 * Math.sin(f.t * 5.2 + 2.4));
+  } else if (f.state === "processing") {
+    const p = f.reduced ? 0.5 : 0.5 + 0.5 * Math.sin(f.t * 3);
+    l = 0.15 + 0.15 * p;
+    a = 0.3 + 0.3 * p;
+    b = 0.3 + 0.3 * (1 - p);
+    c = 0.25;
+  } else if (f.state === "done") {
+    l = 0.6;
+    a = b = c = 0.7;
+  }
+  box.style.setProperty("--ol", l.toFixed(3));
+  box.style.setProperty("--oa", a.toFixed(3));
+  box.style.setProperty("--ob", b.toFixed(3));
+  box.style.setProperty("--oc", c.toFixed(3));
+}
+
+/** Волна в духе Siri: три цветные синусоиды, сложенные в режиме screen. */
+function paintWave(cells: HTMLElement[], f: Frame) {
+  const cv = cells[0] as HTMLCanvasElement | undefined;
+  if (!cv) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth;
+  const h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "lighter";
+  const base = getComputedStyle(cv).getPropertyValue("--c").trim() || "255, 255, 255";
+  const colors = [base, "255, 77, 141", "90, 216, 255"];
+  let amp = 0.08;
+  if (f.state === "listening") amp = 0.12 + 0.88 * clamp(f.level * 1.6);
+  else if (f.state === "processing") amp = f.reduced ? 0.2 : 0.15 + 0.1 * Math.sin(f.t * 4);
+  else if (f.state === "done") amp = 0.05;
+  const mid = h / 2;
+  colors.forEach((rgb, k) => {
+    const speed = [3.2, -2.4, 4.1][k];
+    const freq = [1.6, 2.3, 1.1][k];
+    const scale = [1, 0.75, 0.6][k];
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 1) {
+      const u = x / w;
+      // огибающая: к краям волна затухает
+      const env = Math.sin(Math.PI * u) ** 2;
+      const y =
+        mid + Math.sin(u * Math.PI * 2 * freq + f.t * speed + k) * env * amp * scale * (h / 2 - 1);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = `rgba(${rgb}, ${k === 0 ? 0.95 : 0.7})`;
+    ctx.lineWidth = k === 0 ? 1.6 : 1.2;
+    ctx.shadowColor = `rgba(${rgb}, 0.8)`;
+    ctx.shadowBlur = 4;
+    ctx.stroke();
+  });
+}
+
+/** Свечение по краям экрана: переливающаяся рамка, толщина от громкости. */
+function paintEdge(cells: HTMLElement[], f: Frame) {
+  const box = cells[0]?.parentElement;
+  if (!box) return;
+  let w = 0.25;
+  if (f.state === "listening") w = 0.3 + 0.7 * clamp(f.level * 1.6);
+  else if (f.state === "processing") w = f.reduced ? 0.35 : 0.3 + 0.15 * Math.sin(f.t * 4);
+  else if (f.state === "done") w = 0.6;
+  const prev = Number(box.dataset.w ?? 0);
+  const next = prev + (w - prev) * 0.25;
+  box.dataset.w = String(next);
+  box.style.setProperty("--ew", next.toFixed(3));
+  box.style.setProperty("--ang", `${f.reduced ? 0 : ((f.t * 40) % 360).toFixed(1)}deg`);
 }
 
 export const PAINTERS: Record<Look, (cells: HTMLElement[], f: Frame) => void> = {
   bars: paintBars,
   matrix: paintMatrix,
-  blob: paintBlob,
+  blob: paintOrb,
+  wave: paintWave,
+  edge: paintEdge,
 };

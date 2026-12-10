@@ -1,7 +1,8 @@
 export type Hotkey = { code: number; label: string };
 export type Mode = "hold" | "tap" | "both";
 export type Position = "bottom" | "top" | "notch" | "island" | "cursor" | "corner";
-export type Look = "matrix" | "bars" | "blob";
+/** blob — шар AudioOrb, wave — волна Siri, edge — свечение по краям экрана */
+export type Look = "matrix" | "bars" | "blob" | "wave" | "edge";
 export type ColorName = "white" | "amber" | "ember" | "ice" | "iris" | "mint";
 type Background = "dark" | "glass" | "none";
 export type Language = "ru" | "uk" | "en" | "auto";

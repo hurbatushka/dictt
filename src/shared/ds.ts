@@ -45,6 +45,8 @@ type Direcby = {
     foot?: ReactNode;
     children?: ReactNode;
     "aria-label"?: string;
+    collapsed?: boolean;
+    onCollapsedChange?: (collapsed: boolean) => void;
   }>;
   SideGroup: ComponentType<{ title?: ReactNode; actions?: ReactNode; children?: ReactNode }>;
   SideItem: ComponentType<
