@@ -23,6 +23,8 @@ pub fn run() {
     let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
 
     let app = tauri::Builder::default()
+        // launching dictt again (Finder, Start menu) just brings up the settings window
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_settings(app)))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(
@@ -87,9 +89,10 @@ pub fn run() {
             if !existed {
                 let _ = settings::save(&handle, &s);
                 commands::sync_autostart(&handle, s.launch_at_login);
-                if !std::env::args().any(|a| a == "--autostart") {
-                    tray::show_settings(&handle);
-                }
+            }
+            // opened by the user: show the window; started at login: stay quietly in the tray
+            if !std::env::args().any(|a| a == "--autostart") {
+                tray::show_settings(&handle);
             }
             Ok(())
         })

@@ -55,7 +55,7 @@ jobs:
             Скачайте установщик ниже:
             - **Mac с Apple M1–M4:** `dictt_*_aarch64.dmg`
             - **Mac с Intel:** `dictt_*_x64.dmg`
-            - **Windows:** `dictt_*_x64-setup.exe`
+            - **Windows:** `dictt_*_x64-setup.exe`. Если установщик пишет, что не может скачать WebView2, возьмите `dictt_*_x64-offline-setup.exe`: он больше, зато ставится без интернета
 
             dictt пока не подписан у Apple и Microsoft, поэтому при первом запуске система предупредит:
             - **Mac:** перетащите dictt в «Программы», откройте один раз, затем «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть». Или в Терминале: `xattr -dr com.apple.quarantine /Applications/dictt.app`
@@ -64,3 +64,38 @@ jobs:
           prerelease: false
           includeUpdaterJson: true
           args: --target ${{ matrix.target }}
+
+  # Second Windows installer with the WebView2 runtime inside (~160 MB): installs without internet,
+  # for PCs without WebView2 where its download is blocked (firewall, VPN, offline).
+  windows-offline:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: x86_64-pc-windows-msvc
+      - name: Download speech models
+        shell: bash
+        run: bash scripts/fetch-models.sh
+      - name: Build offline installer
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          bun install --frozen-lockfile
+          echo '{"bundle":{"createUpdaterArtifacts":false,"windows":{"webviewInstallMode":{"type":"offlineInstaller"}}}}' > offline.json
+          bunx tauri build --bundles nsis --config offline.json
+      - name: Upload to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          src=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe)
+          dst="${src%-setup.exe}-offline-setup.exe"
+          mv "$src" "$dst"
+          gh release upload "${GITHUB_REF_NAME}" "$dst" --clobber
