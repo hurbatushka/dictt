@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+pub use macos::input_monitoring as macos_input_monitoring;
+#[cfg(target_os = "macos")]
 use macos as platform;
 #[cfg(target_os = "windows")]
 mod windows;

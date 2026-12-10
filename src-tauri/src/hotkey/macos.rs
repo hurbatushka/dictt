@@ -1,4 +1,5 @@
 //! Listen-only CGEventTap on its own thread with a CFRunLoop.
+use core_foundation::base::TCFType;
 use core_foundation::runloop::{kCFRunLoopCommonModes, CFRunLoop};
 use core_graphics::event::{
     CGEventFlags, CGEventTap, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventType, EventField,
@@ -19,10 +20,35 @@ fn modifier_flag(code: u32) -> Option<CGEventFlags> {
     })
 }
 
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightListenEventAccess() -> bool;
+    fn CGRequestListenEventAccess() -> bool;
+    fn CGEventTapEnable(tap: *const std::ffi::c_void, enable: bool);
+    fn CFRunLoopStop(rl: *const std::ffi::c_void);
+}
+
+/// "Input Monitoring" permission: without it macOS silently drops keyboard events from the tap.
+pub fn input_monitoring() -> bool {
+    unsafe { CGPreflightListenEventAccess() }
+}
+
+/// Mach port of the live tap, to re-enable it when the system switches it off.
+static TAP_PORT: std::sync::atomic::AtomicPtr<std::ffi::c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
 pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
     let _ = std::thread::Builder::new().name("dictt-hotkey".into()).spawn(move || {
+        // ask once: adds dictt to Privacy > Input Monitoring and shows the system prompt
+        if !input_monitoring() {
+            unsafe { CGRequestListenEventAccess() };
+        }
         let on_key = std::sync::Arc::new(on_key);
         loop {
+            // a tap created without permission stays deaf forever, so wait for it first
+            if !input_monitoring() && !crate::permissions::accessibility(false) {
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            }
             let pressed: std::sync::Arc<Mutex<HashSet<u32>>> = Default::default();
             let cb = on_key.clone();
             let tap = CGEventTap::new(
@@ -33,6 +59,13 @@ pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
                 move |_proxy, etype, event| {
                     let code = event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u32;
                     match etype {
+                        CGEventType::TapDisabledByTimeout | CGEventType::TapDisabledByUserInput => {
+                            let port = TAP_PORT.load(std::sync::atomic::Ordering::Relaxed);
+                            if !port.is_null() {
+                                log::warn!("event tap was disabled by the system, re-enabling");
+                                unsafe { CGEventTapEnable(port, true) };
+                            }
+                        }
                         CGEventType::KeyDown => {
                             if event.get_integer_value_field(EventField::KEYBOARD_EVENT_AUTOREPEAT) == 0 {
                                 cb(code, true)
@@ -63,16 +96,26 @@ pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
             match tap {
                 Ok(tap) => {
                     let Ok(source) = tap.mach_port.create_runloop_source(0) else { continue };
+                    TAP_PORT.store(tap.mach_port.as_concrete_TypeRef() as *mut _, std::sync::atomic::Ordering::Relaxed);
                     let rl = CFRunLoop::get_current();
                     rl.add_source(&source, unsafe { kCFRunLoopCommonModes });
                     tap.enable();
-                    log::info!("hotkey event tap started");
+                    log::info!("hotkey event tap started (input monitoring: {})", input_monitoring());
+                    if !input_monitoring() {
+                        // created without Input Monitoring: rebuild the tap as soon as it is granted
+                        let rl_ptr = rl.as_concrete_TypeRef() as usize;
+                        std::thread::spawn(move || {
+                            while !input_monitoring() {
+                                std::thread::sleep(Duration::from_secs(2));
+                            }
+                            log::info!("input monitoring granted, restarting the event tap");
+                            unsafe { CFRunLoopStop(rl_ptr as *const std::ffi::c_void) };
+                        });
+                    }
                     CFRunLoop::run_current();
+                    TAP_PORT.store(std::ptr::null_mut(), std::sync::atomic::Ordering::Relaxed);
                 }
-                Err(_) => {
-                    // no permission yet: retry until the user grants it
-                    std::thread::sleep(Duration::from_secs(3));
-                }
+                Err(_) => std::thread::sleep(Duration::from_secs(3)),
             }
         }
     });

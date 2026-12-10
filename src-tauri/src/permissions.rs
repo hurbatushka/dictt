@@ -1,19 +1,30 @@
 use serde::Serialize;
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PermissionsStatus {
     pub microphone: &'static str,
     pub accessibility: bool,
+    /// macOS "Input Monitoring": needed to see the hotkey
+    pub input_monitoring: bool,
 }
 
 pub fn status() -> PermissionsStatus {
-    PermissionsStatus { microphone: microphone(), accessibility: accessibility(false) }
+    PermissionsStatus {
+        microphone: microphone(),
+        accessibility: accessibility(false),
+        #[cfg(target_os = "macos")]
+        input_monitoring: crate::hotkey::macos_input_monitoring(),
+        #[cfg(not(target_os = "macos"))]
+        input_monitoring: true,
+    }
 }
 
 pub fn open_settings(kind: &str) {
     #[cfg(target_os = "macos")]
     let url = match kind {
         "microphone" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        "input" => "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
         _ => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
     };
     #[cfg(target_os = "windows")]

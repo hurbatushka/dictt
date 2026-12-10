@@ -9,8 +9,13 @@ import {
 } from "./settings";
 
 export type DictationState = "idle" | "listening" | "processing" | "done" | "error" | "cancelled";
-export type Permissions = { microphone: "granted" | "denied" | "unknown"; accessibility: boolean };
-export type PermissionKind = "microphone" | "accessibility";
+export type Permissions = {
+  microphone: "granted" | "denied" | "unknown";
+  accessibility: boolean;
+  /** macOS «Мониторинг ввода»: без него dictt не видит клавишу */
+  inputMonitoring: boolean;
+};
+export type PermissionKind = "microphone" | "accessibility" | "input";
 export type UpdateInfo = {
   status: "upToDate" | "available" | "notConfigured" | "error";
   version?: string;
@@ -108,7 +113,11 @@ const fallbacks: {
     await sleep(900);
     return { code: 58, label: "Левый ⌥ Option" };
   },
-  permissions_status: async () => ({ microphone: "granted", accessibility: true }),
+  permissions_status: async () => ({
+    microphone: "granted",
+    accessibility: true,
+    inputMonitoring: true,
+  }),
   open_permission_settings: async () => {},
   start_dictation: async () => {},
   stop_dictation: async () => {},

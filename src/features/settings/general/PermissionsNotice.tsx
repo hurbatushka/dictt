@@ -1,17 +1,19 @@
-import { api } from "../../../shared/api";
+import { api, type PermissionKind } from "../../../shared/api";
 import { Button, IconInfo, Notice } from "../../../shared/ds";
 import { usePermissions } from "./usePermissions";
 
 export function PermissionsNotice() {
   const perms = usePermissions();
   if (!perms) return null;
-  const noAccess = !perms.accessibility;
-  const noMic = perms.microphone === "denied";
-  if (!noAccess && !noMic) return null;
+  const missing: { kind: PermissionKind; name: string }[] = [];
+  if (!perms.accessibility)
+    missing.push({ kind: "accessibility", name: "Универсальный доступ (печатать текст)" });
+  if (perms.inputMonitoring === false)
+    missing.push({ kind: "input", name: "Мониторинг ввода (видеть клавишу)" });
+  if (perms.microphone === "denied") missing.push({ kind: "microphone", name: "Микрофон" });
+  if (missing.length === 0) return null;
 
-  const what = [noAccess && "Универсальный доступ (для клавиши)", noMic && "Микрофон"]
-    .filter(Boolean)
-    .join(" и ");
+  const what = missing.map((m) => m.name).join(", ");
   return (
     <Notice
       icon={<IconInfo />}
@@ -21,7 +23,7 @@ export function PermissionsNotice() {
         <Button
           variant="secondary"
           size="sm"
-          onClick={() => api.openPermissionSettings(noAccess ? "accessibility" : "microphone")}
+          onClick={() => api.openPermissionSettings(missing[0].kind)}
         >
           Открыть настройки
         </Button>
