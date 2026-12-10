@@ -4,6 +4,7 @@ mod audio;
 mod commands;
 mod dictation;
 mod fullscreen;
+mod history;
 mod hotkey;
 mod hud;
 mod insert;
@@ -48,6 +49,10 @@ pub fn run() {
             commands::has_ai_key,
             commands::list_ai_models,
             commands::test_ai,
+            commands::get_history,
+            commands::delete_history_item,
+            commands::clear_history,
+            commands::copy_text,
         ])
         .on_window_event(|window, event| {
             if window.label() == "settings"
@@ -60,6 +65,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let (s, existed) = settings::load(&handle);
             app.manage(SettingsState(Mutex::new(s.clone())));
+            app.manage(history::load(&handle));
             let dictation = dictation::Dictation::new(handle.clone());
             app.manage(dictation.clone());
 

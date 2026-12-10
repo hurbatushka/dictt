@@ -89,6 +89,8 @@ pub struct Settings {
     /// Type text into the field while speaking and fix the tail as recognition refines.
     pub live_typing: bool,
     pub ai: crate::ai::AiSettings,
+    /// Keep a history of dictated phrases.
+    pub history_enabled: bool,
 }
 
 impl Default for Settings {
@@ -108,6 +110,7 @@ impl Default for Settings {
             launch_at_login: true,
             live_typing: true,
             ai: Default::default(),
+            history_enabled: true,
         }
     }
 }

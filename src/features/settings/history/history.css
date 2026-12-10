@@ -1,0 +1,73 @@
+.hist__day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-2);
+}
+.hist__list {
+  position: relative;
+  isolation: isolate;
+  padding: var(--art-space-2);
+  display: flex;
+  flex-direction: column;
+}
+.hist__list > :not(.art-list-track) {
+  position: relative;
+  z-index: 1;
+}
+.hist__track {
+  border-radius: var(--art-radius-sm);
+}
+.hist__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--art-space-3);
+  padding: var(--art-space-2) var(--art-space-3);
+  border-radius: var(--art-radius-sm);
+  cursor: pointer;
+  outline: none;
+}
+.hist__time {
+  flex-shrink: 0;
+  padding-top: 2px;
+  font-family: var(--art-font-mono);
+  font-size: var(--art-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--art-fg-3);
+}
+.hist__text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  color: var(--art-fg);
+}
+.hist__copied {
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+.hist__actions {
+  flex-shrink: 0;
+  display: inline-flex;
+  gap: var(--art-space-1);
+  margin: -4px 0;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.hist__row:hover .hist__actions,
+.hist__row:focus-within .hist__actions,
+.hist__row:focus-visible .hist__actions {
+  opacity: 1;
+}
+.hist__empty {
+  padding: var(--art-space-4) 0;
+}
+.hist__footer {
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-3);
+}

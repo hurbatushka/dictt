@@ -127,6 +127,9 @@ type Direcby = {
   IconWand: ComponentType;
   IconScreen: ComponentType;
   IconPencil: ComponentType;
+  IconClock: ComponentType;
+  IconSearch: ComponentType;
+  IconCopy: ComponentType;
 };
 
 declare global {
@@ -163,4 +166,7 @@ export const {
   IconWand,
   IconScreen,
   IconPencil,
+  IconClock,
+  IconSearch,
+  IconCopy,
 } = D;

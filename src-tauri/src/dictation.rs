@@ -3,7 +3,7 @@
 use crate::asr::{self, AsrSession};
 use crate::audio::{self, Recorder};
 use crate::live::LiveTyper;
-use crate::{ai, hotkey, hud, insert, permissions, settings, tray};
+use crate::{ai, history, hotkey, hud, insert, permissions, settings, tray};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -253,6 +253,12 @@ impl Dictation {
                 let _ = self.app.emit("dictation://inserted", serde_json::json!({ "text": text }));
                 self.set_state(&mut g, DState::Done, None);
                 self.schedule_hide(generation, 300);
+                // history has its own locks: never touch it while holding the dictation lock
+                drop(g);
+                if s.history_enabled {
+                    let entry = history::add(&self.app, &text);
+                    let _ = self.app.emit("history://added", entry);
+                }
             }
             Err(e) => {
                 log::error!("paste failed: {e}");

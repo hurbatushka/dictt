@@ -21,7 +21,13 @@ export type UpdateInfo = {
 
 export type AiTestResult = { ok: boolean; ms: number; sample?: string; message?: string };
 
+export type HistoryEntry = { id: number; at: number; text: string };
+
 type Commands = {
+  get_history: { args: undefined; ret: HistoryEntry[] };
+  delete_history_item: { args: { id: number }; ret: undefined };
+  clear_history: { args: undefined; ret: undefined };
+  copy_text: { args: { text: string }; ret: undefined };
   set_ai_key: { args: { provider: AiProvider; key: string }; ret: undefined };
   has_ai_key: { args: { provider: AiProvider }; ret: boolean };
   list_ai_models: { args: { provider: AiProvider }; ret: string[] };
@@ -45,6 +51,7 @@ export type Events = {
   "dictation://partial": { text: string };
   "dictation://inserted": { text: string };
   "settings://changed": Settings;
+  "history://added": HistoryEntry;
   "hud://position": { position: Position };
   "update://available": { version?: string; notes?: string };
   "update://progress": { downloaded: number; total: number | null };
@@ -61,11 +68,36 @@ function emitLocal<K extends keyof Events>(name: K, payload: Events[K]) {
   bus.dispatchEvent(new CustomEvent(name, { detail: payload }));
 }
 
+function sampleHistory(): HistoryEntry[] {
+  const at = (days: number, h: number, m: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - days);
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  };
+  return [
+    { id: 3, at: at(0, 16, 42), text: "Привет, это тестовая диктовка. Всё работает." },
+    { id: 2, at: at(0, 9, 15), text: "Завтра в десять созвон по поводу дизайна." },
+    { id: 1, at: at(1, 21, 3), text: "Купить молоко, хлеб и яйца." },
+  ];
+}
+let historyMemory: HistoryEntry[] = sampleHistory();
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const fallbacks: {
   [K in keyof Commands]: (args: Commands[K]["args"]) => Promise<Commands[K]["ret"]>;
 } = {
+  get_history: async () => historyMemory,
+  delete_history_item: async (a) => {
+    historyMemory = historyMemory.filter((e) => e.id !== a?.id);
+  },
+  clear_history: async () => {
+    historyMemory = [];
+  },
+  copy_text: async (a) => {
+    await navigator.clipboard?.writeText(a?.text ?? "").catch(() => {});
+  },
   get_settings: async () => memory,
   set_settings: async (a) => {
     memory = a?.settings ?? memory;
@@ -131,4 +163,8 @@ export const api = {
   hasAiKey: (provider: AiProvider) => invoke("has_ai_key", { provider }),
   listAiModels: (provider: AiProvider) => invoke("list_ai_models", { provider }),
   testAi: () => invoke("test_ai"),
+  getHistory: () => invoke("get_history"),
+  deleteHistoryItem: (id: number) => invoke("delete_history_item", { id }),
+  clearHistory: () => invoke("clear_history"),
+  copyText: (text: string) => invoke("copy_text", { text }),
 };

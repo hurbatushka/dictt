@@ -52,6 +52,7 @@ export type Settings = {
   language: Language;
   dictionary: DictionaryEntry[];
   ai: AiSettings;
+  historyEnabled: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: "ru",
   dictionary: [],
   ai: { enabled: false, mode: "clean", provider: "openrouter", model: "", baseUrl: "" },
+  historyEnabled: true,
 };
 
 export const COLORS: { id: ColorName; name: string; rgb: string }[] = [

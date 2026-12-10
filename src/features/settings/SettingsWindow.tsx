@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import {
+  IconClock,
   IconInfo,
   IconPencil,
   IconScreen,
@@ -17,15 +18,18 @@ import { useUpdater } from "./about/useUpdater";
 import { AiSection } from "./ai/AiSection";
 import { DictionarySection } from "./dictionary/DictionarySection";
 import { GeneralSection } from "./general/GeneralSection";
+import { HistorySection } from "./history/HistorySection";
+import { useHistory } from "./history/useHistory";
 import { IndicatorSection } from "./indicator/IndicatorSection";
 import type { SectionProps } from "./Section";
 import "./settings.css";
 
-type Id = "general" | "indicator" | "ai" | "dictionary" | "about";
+type Id = "general" | "indicator" | "ai" | "history" | "dictionary" | "about";
 
 export function SettingsWindow() {
   const { settings, update } = useSettings();
   const updater = useUpdater();
+  const history = useHistory();
   const [active, setActive] = useState<Id>("general");
   const props: SectionProps = { settings, update };
 
@@ -74,6 +78,7 @@ export function SettingsWindow() {
               <span className="dot-new" role="img" aria-label="Включено" />
             ) : undefined,
           )}
+          {item("history", "История", <IconClock />, history.items.length)}
           {item("dictionary", "Словарь", <IconPencil />, settings.dictionary.length)}
         </SideGroup>
         <SideGroup title="Приложение">
@@ -91,6 +96,7 @@ export function SettingsWindow() {
         {active === "general" && <GeneralSection {...props} />}
         {active === "indicator" && <IndicatorSection {...props} />}
         {active === "ai" && <AiSection {...props} />}
+        {active === "history" && <HistorySection {...props} history={history} />}
         {active === "dictionary" && <DictionarySection {...props} />}
         {active === "about" && <AboutSection {...props} updater={updater} />}
       </main>

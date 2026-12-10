@@ -1,5 +1,5 @@
 use crate::settings::{self, Hotkey, Settings, SettingsState};
-use crate::{ai, asr, dictation, hotkey, permissions, tray, updater};
+use crate::{ai, asr, dictation, history, hotkey, insert, permissions, tray, updater};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -143,4 +143,24 @@ pub async fn list_ai_models(app: AppHandle, provider: String) -> Result<Vec<Stri
 pub async fn test_ai(app: AppHandle) -> Result<ai::TestResult, String> {
     let s = settings::current(&app);
     blocking(move || ai::test(&s)).await
+}
+
+#[tauri::command]
+pub fn get_history(app: AppHandle) -> Vec<history::Entry> {
+    history::list(&app)
+}
+
+#[tauri::command]
+pub fn delete_history_item(app: AppHandle, id: u64) {
+    history::delete(&app, id);
+}
+
+#[tauri::command]
+pub fn clear_history(app: AppHandle) {
+    history::clear(&app);
+}
+
+#[tauri::command]
+pub async fn copy_text(text: String) -> Result<(), String> {
+    blocking(move || insert::copy_to_clipboard(&text)).await?
 }
