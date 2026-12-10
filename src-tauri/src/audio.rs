@@ -56,6 +56,12 @@ fn build(on_chunk: impl FnMut(Vec<f32>) + Send + 'static) -> Result<Stream, Stri
     let supported = device.default_input_config().map_err(|e| format!("Микрофон: {e}"))?;
     let proc = Processor::new(supported.sample_rate().0 as f64, supported.channels() as usize, on_chunk);
     let format = supported.sample_format();
+    log::info!(
+        "microphone: {} ({} Hz, {} ch, {format:?})",
+        device.name().unwrap_or_default(),
+        supported.sample_rate().0,
+        supported.channels()
+    );
     let config: StreamConfig = supported.into();
     let stream = match format {
         SampleFormat::F32 => make::<f32>(&device, &config, proc),

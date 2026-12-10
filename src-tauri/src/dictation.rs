@@ -95,6 +95,7 @@ impl Dictation {
 
     /// Shows an error and schedules the HUD to hide.
     fn fail(self: &Arc<Self>, g: &mut Inner, message: &str) {
+        log::warn!("dictation error: {message}");
         hud::show(&self.app);
         self.set_state(g, DState::Error, Some(message));
         self.schedule_hide(g.generation, 900);
@@ -214,6 +215,7 @@ impl Dictation {
 
     fn complete(self: &Arc<Self>, raw: String, live: Option<LiveTyper>, generation: u64) {
         let s = settings::current(&self.app);
+        log::info!("recognized {} chars", raw.trim().chars().count());
         let mut text = insert::apply_dictionary(raw.trim(), &s.dictionary).trim().to_string();
         // AI post-processing runs without the lock; any failure falls back to the raw text
         if s.ai.enabled && !text.is_empty() {

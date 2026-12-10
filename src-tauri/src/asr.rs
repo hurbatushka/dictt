@@ -189,11 +189,13 @@ mod tests {
 mod speech_test {
     use super::*;
 
-    /// Run with DICTT_SPEECH=/path/to/f32le-16k.raw cargo test -- --ignored speech
+    /// Needs the models (scripts/fetch-models.sh): cargo test -- --include-ignored speech
+    /// DICTT_SPEECH=/path/to/f32le-16k.raw overrides the bundled phrase.
     #[test]
-    #[ignore = "needs DICTT_SPEECH audio file"]
+    #[ignore = "needs the models"]
     fn speech_file_transcribes() {
-        let Ok(path) = std::env::var("DICTT_SPEECH") else { return };
+        let path = std::env::var("DICTT_SPEECH")
+            .unwrap_or_else(|_| format!("{}/tests/fixtures/privet.f32", env!("CARGO_MANIFEST_DIR")));
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
         load_files(&root.join("en-ru-uk.tzf"), &root.join("silero_vad.onnx")).expect("models load");
         let bytes = std::fs::read(path).expect("audio");
@@ -206,5 +208,10 @@ mod speech_test {
         let text = s.finish();
         println!("TRANSCRIPT: {text}");
         assert!(!text.trim().is_empty());
+        if std::env::var("DICTT_SPEECH").is_err() {
+            // the bundled phrase: "Привет, это проверка диктовки."
+            let low = text.to_lowercase();
+            assert!(low.contains("привет") && low.contains("провер"), "unexpected transcript: {text}");
+        }
     }
 }

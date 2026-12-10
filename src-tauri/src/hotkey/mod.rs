@@ -56,8 +56,16 @@ pub struct Hub {
 }
 
 static HUB: OnceLock<Arc<Hub>> = OnceLock::new();
+/// The hotkey's code, readable from the OS hook without taking locks.
+static CODE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) fn is_hotkey(code: u32) -> bool {
+    CODE.load(std::sync::atomic::Ordering::Relaxed) == code
+}
 
 pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) {
+    CODE.store(settings.hotkey.code, std::sync::atomic::Ordering::Relaxed);
     let hub = Arc::new(Hub {
         st: Mutex::new(State {
             code: settings.hotkey.code,
@@ -91,6 +99,7 @@ pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) 
 }
 
 pub fn configure(s: &Settings) {
+    CODE.store(s.hotkey.code, std::sync::atomic::Ordering::Relaxed);
     if let Some(h) = HUB.get()
         && let Ok(mut st) = h.st.lock() {
             st.code = s.hotkey.code;

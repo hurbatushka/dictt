@@ -25,11 +25,29 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
             WM_KEYUP | WM_SYSKEYUP => Some(false),
             _ => None,
         };
+        // Alt or Win pressed alone opens the app menu / Start on release, and the paste
+        // then lands there. A masked no-op key while it is held cancels that (as AutoHotkey does).
+        if down == Some(true) && matches!(info.vkCode, 0xA4 | 0xA5 | 0x5B | 0x5C) && super::is_hotkey(info.vkCode) {
+            mask_menu();
+        }
         if let (Some(down), Some(cb)) = (down, CALLBACK.get()) {
             cb(info.vkCode, down);
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+fn mask_menu() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    };
+    // 0xE8 is unassigned: no app reacts to it
+    let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+    };
+    let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
 }
 
 pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {

@@ -7,6 +7,7 @@ mod fullscreen;
 mod history;
 mod hotkey;
 mod hud;
+mod logging;
 mod insert;
 mod live;
 mod permissions;
@@ -21,7 +22,7 @@ use tauri::{Manager, RunEvent, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
+    logging::init();
 
     let app = tauri::Builder::default()
         // launching dictt again (Finder, Start menu) just brings up the settings window
@@ -39,6 +40,7 @@ pub fn run() {
             commands::get_model_info,
             commands::permissions_status,
             commands::open_permission_settings,
+            commands::open_logs,
             commands::start_dictation,
             commands::stop_dictation,
             commands::cancel_dictation,

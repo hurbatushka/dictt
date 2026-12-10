@@ -23,6 +23,9 @@ pub fn init(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("hud") {
         #[cfg(target_os = "macos")]
         crate::fullscreen::make_panel(&w);
+        // Windows: never take focus from the app the text goes into
+        #[cfg(target_os = "windows")]
+        let _ = w.set_focusable(false);
         let _ = w.set_ignore_cursor_events(true);
         let _ = w.set_visible_on_all_workspaces(true);
         let _ = w.set_always_on_top(true);

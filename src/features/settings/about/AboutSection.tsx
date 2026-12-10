@@ -1,4 +1,6 @@
-import { Text } from "../../../shared/ds";
+import { api } from "../../../shared/api";
+import { Button, Text } from "../../../shared/ds";
+import { RowGroup } from "../RowGroup";
 import { Section, type SectionProps } from "../Section";
 import { UpdatesBlock } from "./UpdatesBlock";
 import type { Updater } from "./useUpdater";
@@ -12,6 +14,19 @@ export function AboutSection({ updater, ...props }: SectionProps & { updater: Up
         библиотеки: GPL-3.0.
       </Text>
       <UpdatesBlock {...props} updater={updater} />
+      <RowGroup
+        rows={[
+          {
+            label: "Журнал работы",
+            caption: "Если что-то не работает, пришлите файл dictt.log из этой папки",
+            control: (
+              <Button variant="secondary" size="sm" onClick={() => api.openLogs()}>
+                Открыть папку
+              </Button>
+            ),
+          },
+        ]}
+      />
     </Section>
   );
 }

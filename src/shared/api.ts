@@ -42,6 +42,7 @@ type Commands = {
   capture_hotkey: { args: undefined; ret: Hotkey };
   permissions_status: { args: undefined; ret: Permissions };
   open_permission_settings: { args: { kind: PermissionKind }; ret: undefined };
+  open_logs: { args: undefined; ret: undefined };
   start_dictation: { args: undefined; ret: undefined };
   stop_dictation: { args: undefined; ret: undefined };
   cancel_dictation: { args: undefined; ret: undefined };
@@ -119,6 +120,7 @@ const fallbacks: {
     inputMonitoring: true,
   }),
   open_permission_settings: async () => {},
+  open_logs: async () => {},
   start_dictation: async () => {},
   stop_dictation: async () => {},
   cancel_dictation: async () => {},
@@ -162,6 +164,7 @@ export const api = {
   captureHotkey: () => invoke("capture_hotkey"),
   permissionsStatus: () => invoke("permissions_status"),
   openPermissionSettings: (kind: PermissionKind) => invoke("open_permission_settings", { kind }),
+  openLogs: () => invoke("open_logs"),
   startDictation: () => invoke("start_dictation"),
   stopDictation: () => invoke("stop_dictation"),
   cancelDictation: () => invoke("cancel_dictation"),

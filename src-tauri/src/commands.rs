@@ -164,3 +164,8 @@ pub fn clear_history(app: AppHandle) {
 pub async fn copy_text(text: String) -> Result<(), String> {
     blocking(move || insert::copy_to_clipboard(&text)).await?
 }
+
+#[tauri::command]
+pub fn open_logs() {
+    crate::logging::open_dir();
+}

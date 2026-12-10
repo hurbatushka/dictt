@@ -33,3 +33,6 @@ jobs:
       - name: Rust
         working-directory: src-tauri
         run: cargo clippy --all-targets
+      - name: Tests (real speech recognition on this OS)
+        working-directory: src-tauri
+        run: cargo test -- --include-ignored --nocapture
