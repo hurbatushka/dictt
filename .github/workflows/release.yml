@@ -43,16 +43,28 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
+      # macOS: sign with a stable self-signed certificate when it is configured, so system
+      # permissions (Accessibility, Input Monitoring, microphone) survive updates.
+      # Without the secrets the app is signed ad-hoc (permissions reset on every update).
+      - name: Signing certificate
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$CERT_PASSWORD" ]; then
+            { echo "APPLE_CERTIFICATE=$CERT"; echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"; echo "APPLE_SIGNING_IDENTITY=dictt Code Signing"; } >> "$GITHUB_ENV"
+            echo "signing with the dictt certificate"
+          else
+            echo "::warning::APPLE_CERTIFICATE is not set: ad-hoc signature"
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # macOS: a stable self-signed certificate, so system permissions (Accessibility,
-          # microphone) survive updates. Ad-hoc signatures change with every build.
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_CERTIFICATE != '' && 'dictt Code Signing' || '-' }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: dictt ${{ github.ref_name }}
