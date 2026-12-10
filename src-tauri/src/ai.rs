@@ -16,6 +16,8 @@ const TEST_PHRASE: &str = "ну короче завтра в десять соз
 pub enum Mode {
     Clean,
     Rewrite,
+    /// rambling speech → a clear task for a coding agent: goal, requirements, done criteria
+    Task,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -84,12 +86,45 @@ pub struct AiSettings {
     pub provider: Provider,
     pub model: String,
     pub base_url: String,
+    /// send recent phrases along, so the model knows what the talk is about
+    pub context: bool,
 }
 
 impl Default for AiSettings {
     fn default() -> Self {
-        Self { enabled: false, mode: Mode::Clean, provider: Provider::Openrouter, model: String::new(), base_url: String::new() }
+        Self {
+            enabled: false,
+            mode: Mode::Clean,
+            provider: Provider::Openrouter,
+            model: String::new(),
+            base_url: String::new(),
+            context: true,
+        }
     }
+}
+
+// ---- context: recent phrases, in memory only ----
+
+const CONTEXT_MAX: usize = 8;
+const CONTEXT_TTL: Duration = Duration::from_secs(30 * 60);
+static RECENT: Mutex<Vec<(std::time::Instant, String)>> = Mutex::new(Vec::new());
+
+fn recent() -> Vec<String> {
+    let mut r = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    r.retain(|(t, _)| t.elapsed() < CONTEXT_TTL);
+    r.iter().map(|(_, s)| s.clone()).collect()
+}
+
+fn remember(text: &str) {
+    let mut r = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    r.push((std::time::Instant::now(), text.to_string()));
+    let extra = r.len().saturating_sub(CONTEXT_MAX);
+    r.drain(..extra);
+}
+
+/// Forget the conversation (tray / settings button).
+pub fn clear_context() {
+    RECENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 // ---- keychain ----
@@ -261,6 +296,14 @@ fn system_prompt(mode: Mode, dict: &[DictEntry]) -> String {
             "Сделай понятный письменный текст, сохрани смысл. Можно перестроить фразы \
 и разбить текст на абзацы или списки.",
         ),
+        Mode::Task => p.push_str(
+            "Человек надиктовал задачу для ИИ-агента (программиста) как поток мыслей: с повторами, \
+«э-э», эмоциями, ругательствами. Преврати это в чёткую постановку задачи от первого лица, \
+без эмоций и ругательств, но сохрани всё, что человек хочет и чем недоволен: недовольство \
+переведи в конкретное требование. Структура: одна фраза с целью, затем список требований, \
+затем «Готово, когда:» и проверяемые критерии. Ничего не выдумывай сверх сказанного. \
+Если в предыдущих фразах есть детали, которые проясняют задачу, учти их.",
+        ),
     }
     let g = glossary(dict);
     if !g.is_empty() {
@@ -283,6 +326,11 @@ fn strip_quotes(s: &str) -> String {
     s.to_string()
 }
 
+/// Rewriting a long dictation takes longer than fixing punctuation.
+fn timeout(ai: &AiSettings) -> Duration {
+    if ai.mode == Mode::Clean { PROCESS_TIMEOUT } else { PROCESS_TIMEOUT * 3 }
+}
+
 fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
     let model = resolve_model(ai)?;
     if ai.provider == Provider::Anthropic {
@@ -290,7 +338,7 @@ fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
             "model": model, "max_tokens": 2048, "temperature": 0, "system": system,
             "messages": [{ "role": "user", "content": user }],
         });
-        let v = request(ai, true, "/messages", Some(body), PROCESS_TIMEOUT)?;
+        let v = request(ai, true, "/messages", Some(body), timeout(ai))?;
         let text: String = v["content"]
             .as_array()
             .map(|a| a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join(""))
@@ -301,20 +349,40 @@ fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
             "model": model, "temperature": 0,
             "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
         });
-        let v = request(ai, true, "/chat/completions", Some(body), PROCESS_TIMEOUT)?;
+        let v = request(ai, true, "/chat/completions", Some(body), timeout(ai))?;
         Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string())
     }
 }
 
+fn with_context(system: String, earlier: &[String]) -> String {
+    if earlier.is_empty() {
+        return system;
+    }
+    let list = earlier.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n");
+    format!(
+        "{system}\n\nПредыдущие фразы этого человека, по порядку (только чтобы понять тему, термины \
+и о чём речь; не повторяй их и не включай в ответ):\n{list}"
+    )
+}
+
 pub fn process(s: &Settings, text: &str) -> Result<String, String> {
+    process_with(s, text, true)
+}
+
+fn process_with(s: &Settings, text: &str, keep: bool) -> Result<String, String> {
     let ai = &s.ai;
-    let out = chat(ai, &system_prompt(ai.mode, &s.dictionary), text)?;
+    let earlier = if ai.context { recent() } else { Vec::new() };
+    let system = with_context(system_prompt(ai.mode, &s.dictionary), &earlier);
+    let out = chat(ai, &system, text)?;
     let out = strip_quotes(&out);
     if out.is_empty() {
         return Err("Пустой ответ".into());
     }
     if ai.mode == Mode::Clean && out.chars().count() > text.chars().count() * 3 {
         return Err("Слишком длинный ответ".into());
+    }
+    if keep && ai.context {
+        remember(&out);
     }
     Ok(out)
 }
@@ -331,7 +399,7 @@ pub struct TestResult {
 
 pub fn test(s: &Settings) -> TestResult {
     let t = std::time::Instant::now();
-    let r = process(s, TEST_PHRASE);
+    let r = process_with(s, TEST_PHRASE, false);
     let ms = t.elapsed().as_millis();
     match r {
         Ok(sample) => TestResult { ok: true, ms, sample: Some(sample), message: None },

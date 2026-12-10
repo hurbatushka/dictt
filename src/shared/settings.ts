@@ -18,7 +18,7 @@ export type IndicatorSettings = {
   fullscreen: FullscreenPosition;
 };
 
-export type AiMode = "clean" | "rewrite";
+export type AiMode = "clean" | "rewrite" | "task";
 export type AiProvider =
   | "openrouter"
   | "openai"
@@ -33,6 +33,8 @@ export type AiSettings = {
   provider: AiProvider;
   model: string;
   baseUrl: string;
+  /** учитывать недавние фразы */
+  context: boolean;
 };
 
 export type DictionaryEntry = { from: string; to: string; learned: boolean };
@@ -76,7 +78,14 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   language: "ru",
   dictionary: [],
-  ai: { enabled: false, mode: "clean", provider: "openrouter", model: "", baseUrl: "" },
+  ai: {
+    enabled: false,
+    mode: "clean",
+    provider: "openrouter",
+    model: "",
+    baseUrl: "",
+    context: true,
+  },
   historyEnabled: true,
 };
 

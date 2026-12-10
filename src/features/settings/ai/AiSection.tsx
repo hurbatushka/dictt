@@ -10,16 +10,19 @@ import { TestBlock } from "./TestBlock";
 import { useAiKey } from "./useAiKey";
 import { useAiModels } from "./useAiModels";
 import "./ai.css";
-import { Switch } from "../../../shared/ds";
+import { api } from "../../../shared/api";
+import { Button, Switch } from "../../../shared/ds";
 
 const MODES = [
   { value: "clean", label: "Почистить" },
   { value: "rewrite", label: "Переписать" },
+  { value: "task", label: "Задача агенту" },
 ] as const;
 
 const HINTS: Record<AiMode, string> = {
   clean: "Знаки препинания, без «э-э» и повторов. Слова ваши.",
   rewrite: "Связный письменный текст: ИИ может перестроить фразы.",
+  task: "Поток мыслей, недовольство и «э-э» превращаются в постановку: цель, требования, критерии готовности.",
 };
 
 export function AiSection({ settings, update }: SectionProps) {
@@ -63,6 +66,31 @@ export function AiSection({ settings, update }: SectionProps) {
             aria-label="Что делать"
           />
         </FieldBlock>
+        <RowGroup
+          rows={[
+            {
+              label: "Учитывать предыдущие фразы",
+              caption:
+                "ИИ видит последние фразы за полчаса и лучше понимает тему и термины. Только в памяти.",
+              control: (
+                <Switch
+                  aria-label="Учитывать предыдущие фразы"
+                  checked={ai.context}
+                  onCheckedChange={(context) => patch({ context })}
+                />
+              ),
+            },
+            {
+              label: "Новая тема",
+              caption: "Забыть предыдущие фразы",
+              control: (
+                <Button variant="secondary" size="sm" onClick={() => api.clearAiContext()}>
+                  Забыть
+                </Button>
+              ),
+            },
+          ]}
+        />
         <FieldBlock label="Сервис">
           <ProviderChips
             value={ai.provider}

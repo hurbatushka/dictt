@@ -37,6 +37,7 @@ type Commands = {
   has_ai_key: { args: { provider: AiProvider }; ret: boolean };
   list_ai_models: { args: { provider: AiProvider }; ret: string[] };
   test_ai: { args: undefined; ret: AiTestResult };
+  clear_ai_context: { args: undefined; ret: undefined };
   get_settings: { args: undefined; ret: Settings };
   set_settings: { args: { settings: Settings }; ret: Settings };
   capture_hotkey: { args: undefined; ret: Hotkey };
@@ -114,6 +115,7 @@ const fallbacks: {
   },
   cancel_hotkey_capture: async () => {},
   hotkey_from_code: async ({ code }) => ({ code, label: `Клавиша ${code}` }),
+  clear_ai_context: async () => {},
   capture_hotkey: async () => {
     await sleep(900);
     return { code: 58, label: "Левый ⌥ Option" };
@@ -166,6 +168,7 @@ export const api = {
   getSettings: () => invoke("get_settings"),
   setSettings: (settings: Settings) => invoke("set_settings", { settings }),
   captureHotkey: () => invoke("capture_hotkey"),
+  clearAiContext: () => invoke("clear_ai_context"),
   cancelHotkeyCapture: () => invoke("cancel_hotkey_capture"),
   hotkeyFromCode: (code: number) => invoke("hotkey_from_code", { code }),
   permissionsStatus: () => invoke("permissions_status"),

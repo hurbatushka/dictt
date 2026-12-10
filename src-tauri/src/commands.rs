@@ -182,3 +182,9 @@ pub async fn copy_text(text: String) -> Result<(), String> {
 pub fn open_logs() {
     crate::logging::open_dir();
 }
+
+/// Forget recent phrases the AI uses as context.
+#[tauri::command]
+pub fn clear_ai_context() {
+    crate::ai::clear_context();
+}

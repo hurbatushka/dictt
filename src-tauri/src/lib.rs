@@ -43,6 +43,7 @@ pub fn run() {
             commands::permissions_status,
             commands::open_permission_settings,
             commands::open_logs,
+            commands::clear_ai_context,
             commands::start_dictation,
             commands::stop_dictation,
             commands::cancel_dictation,
