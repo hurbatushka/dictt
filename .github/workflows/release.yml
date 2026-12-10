@@ -63,6 +63,8 @@ jobs:
             {
               echo "APPLE_CERTIFICATE=$DEVID_CERT"
               echo "APPLE_CERTIFICATE_PASSWORD=$DEVID_PASSWORD"
+              # overrides bundle.macOS.signingIdentity "-" from tauri.conf.json
+              echo "APPLE_SIGNING_IDENTITY=Developer ID Application: BLAGODETI, OOO ($NOTARY_TEAM)"
             } >> "$GITHUB_ENV"
             if [ -n "$NOTARY_ID" ] && [ -n "$NOTARY_PASSWORD" ] && [ -n "$NOTARY_TEAM" ]; then
               { echo "APPLE_ID=$NOTARY_ID"; echo "APPLE_PASSWORD=$NOTARY_PASSWORD"; echo "APPLE_TEAM_ID=$NOTARY_TEAM"; } >> "$GITHUB_ENV"
