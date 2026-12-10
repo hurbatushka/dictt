@@ -1,0 +1,90 @@
+export type Hotkey = { code: number; label: string };
+export type Mode = "hold" | "tap" | "both";
+export type Position = "bottom" | "top" | "notch" | "island" | "cursor" | "corner";
+export type Look = "matrix" | "bars" | "blob";
+export type ColorName = "white" | "amber" | "ember" | "ice" | "iris" | "mint";
+type Background = "dark" | "glass" | "none";
+export type Language = "ru" | "uk" | "en" | "auto";
+
+export type FullscreenPosition = "same" | "notch" | "island" | "top" | "cursor" | "hidden";
+
+export type IndicatorSettings = {
+  position: Position;
+  look: Look;
+  color: ColorName;
+  background: Background;
+  opacity: number;
+  /** macOS: indicator place over full-screen apps */
+  fullscreen: FullscreenPosition;
+};
+
+export type AiMode = "clean" | "rewrite";
+export type AiProvider =
+  | "openrouter"
+  | "openai"
+  | "anthropic"
+  | "groq"
+  | "gemini"
+  | "ollama"
+  | "lmstudio";
+export type AiSettings = {
+  enabled: boolean;
+  mode: AiMode;
+  provider: AiProvider;
+  model: string;
+  baseUrl: string;
+};
+
+export type DictionaryEntry = { from: string; to: string; learned: boolean };
+
+export type Settings = {
+  hotkey: Hotkey;
+  mode: Mode;
+  doubleTapMs: number;
+  escCancels: boolean;
+  sounds: boolean;
+  restoreClipboard: boolean;
+  showInDock: boolean;
+  autoUpdate: boolean;
+  launchAtLogin: boolean;
+  liveTyping: boolean;
+  indicator: IndicatorSettings;
+  language: Language;
+  dictionary: DictionaryEntry[];
+  ai: AiSettings;
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  hotkey: { code: 61, label: "Правый ⌥ Option" },
+  mode: "both",
+  doubleTapMs: 350,
+  escCancels: true,
+  sounds: false,
+  restoreClipboard: true,
+  showInDock: false,
+  autoUpdate: true,
+  launchAtLogin: true,
+  liveTyping: true,
+  indicator: {
+    position: "bottom",
+    look: "bars",
+    color: "white",
+    background: "glass",
+    opacity: 45,
+    fullscreen: "same",
+  },
+  language: "ru",
+  dictionary: [],
+  ai: { enabled: false, mode: "clean", provider: "openrouter", model: "", baseUrl: "" },
+};
+
+export const COLORS: { id: ColorName; name: string; rgb: string }[] = [
+  { id: "white", name: "Белый", rgb: "255,255,255" },
+  { id: "amber", name: "Янтарь", rgb: "255,196,61" },
+  { id: "ember", name: "Угли", rgb: "255,122,69" },
+  { id: "ice", name: "Лёд", rgb: "120,200,255" },
+  { id: "iris", name: "Ирис", rgb: "170,120,255" },
+  { id: "mint", name: "Мята", rgb: "120,230,180" },
+];
+
+export const colorOf = (id: ColorName) => COLORS.find((c) => c.id === id) ?? COLORS[0];

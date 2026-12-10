@@ -1,0 +1,146 @@
+use crate::settings::{self, Hotkey, Settings, SettingsState};
+use crate::{ai, asr, dictation, hotkey, permissions, tray, updater};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_autostart::ManagerExt;
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle, state: State<SettingsState>) -> Settings {
+    let mut s = state.0.lock().map(|g| g.clone()).unwrap_or_default();
+    if let Ok(real) = app.autolaunch().is_enabled() {
+        s.launch_at_login = real;
+    }
+    s
+}
+
+pub fn sync_autostart(app: &AppHandle, want: bool) {
+    let m = app.autolaunch();
+    let r = match (want, m.is_enabled().unwrap_or(!want)) {
+        (true, false) => m.enable(),
+        (false, true) => m.disable(),
+        _ => Ok(()),
+    };
+    if let Err(e) = r {
+        log::warn!("autostart sync failed: {e}");
+    }
+}
+
+pub fn apply(app: &AppHandle, s: &Settings) {
+    hotkey::configure(s);
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if s.show_in_dock {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+    }
+    tray::set_status(app, None);
+    tray::set_ai_checked(s.ai.enabled);
+}
+
+/// Saves, stores, applies and broadcasts new settings (shared by the UI command and the tray).
+pub fn commit(app: &AppHandle, settings: &Settings) -> Result<(), String> {
+    settings::save(app, settings)?;
+    if let Some(state) = app.try_state::<SettingsState>()
+        && let Ok(mut g) = state.0.lock()
+    {
+        *g = settings.clone();
+    }
+    apply(app, settings);
+    sync_autostart(app, settings.launch_at_login);
+    let _ = app.emit("settings://changed", settings);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    commit(&app, &settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+pub async fn capture_hotkey() -> Result<Hotkey, String> {
+    tauri::async_runtime::spawn_blocking(|| hotkey::capture(Duration::from_secs(10)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn get_model_info() -> asr::ModelInfo {
+    asr::model_info()
+}
+
+#[tauri::command]
+pub async fn permissions_status() -> permissions::PermissionsStatus {
+    permissions::status()
+}
+
+#[tauri::command]
+pub async fn open_permission_settings(kind: String) {
+    permissions::open_settings(&kind);
+}
+
+#[tauri::command]
+pub async fn start_dictation(app: AppHandle) {
+    dictation::get(&app).start();
+}
+
+#[tauri::command]
+pub async fn stop_dictation(app: AppHandle) {
+    dictation::get(&app).stop();
+}
+
+#[tauri::command]
+pub async fn cancel_dictation(app: AppHandle) {
+    dictation::get(&app).cancel();
+}
+
+#[tauri::command]
+pub async fn get_last_text(app: AppHandle) -> Option<String> {
+    dictation::get(&app).last_text()
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> updater::CheckResult {
+    updater::check_and_announce(&app).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    updater::install(&app).await
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_ai_key(provider: String, key: String) -> Result<(), String> {
+    let p = ai::Provider::parse(&provider)?;
+    blocking(move || ai::set_key(p, &key)).await?
+}
+
+#[tauri::command]
+pub async fn has_ai_key(provider: String) -> Result<bool, String> {
+    let p = ai::Provider::parse(&provider)?;
+    blocking(move || ai::has_key(p)).await
+}
+
+#[tauri::command]
+pub async fn list_ai_models(app: AppHandle, provider: String) -> Result<Vec<String>, String> {
+    let mut cfg = settings::current(&app).ai;
+    cfg.provider = ai::Provider::parse(&provider)?;
+    if cfg.provider != settings::current(&app).ai.provider {
+        // a base URL belongs to the selected provider only
+        cfg.base_url = String::new();
+    }
+    blocking(move || ai::list_models(&cfg)).await?
+}
+
+#[tauri::command]
+pub async fn test_ai(app: AppHandle) -> Result<ai::TestResult, String> {
+    let s = settings::current(&app);
+    blocking(move || ai::test(&s)).await
+}

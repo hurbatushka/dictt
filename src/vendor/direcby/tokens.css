@@ -1,0 +1,179 @@
+/* Direcby — generated from tokens.json */
+:root, [data-theme="light"] {
+  --art-gray-950: #0c0d0f;
+  --art-gray-900: #131416;
+  --art-gray-850: #18191c;
+  --art-gray-800: #1c1e21;
+  --art-gray-750: #23262a;
+  --art-gray-700: #2a2d32;
+  --art-gray-600: #383e46;
+  --art-gray-500: #484e56;
+  --art-gray-400: #5c626a;
+  --art-bg: var(--art-gray-900);
+  --art-bg-raised: var(--art-gray-800);
+  --art-bg-raised-2: var(--art-gray-750);
+  --art-bg-raised-3: var(--art-gray-700);
+  --art-bg-sunken: var(--art-gray-950);
+  --art-bg-glass: rgb(35 38 42 / 0.75);
+  --art-white-1: rgb(255 255 255 / 0.01);
+  --art-white-4: rgb(255 255 255 / 0.04);
+  --art-white-5: rgb(255 255 255 / 0.05);
+  --art-white-8: rgb(255 255 255 / 0.08);
+  --art-white-10: rgb(255 255 255 / 0.1);
+  --art-white-14: rgb(255 255 255 / 0.14);
+  --art-white-20: rgb(255 255 255 / 0.2);
+  --art-white-30: rgb(255 255 255 / 0.3);
+  --art-white-50: rgb(255 255 255 / 0.5);
+  --art-white-60: rgb(255 255 255 / 0.6);
+  --art-black-15: rgb(0 0 0 / 0.15);
+  --art-black-30: rgb(0 0 0 / 0.3);
+  --art-black-50: rgb(0 0 0 / 0.5);
+  --art-fg: #f7f7f8;
+  --art-fg-2: var(--art-white-60);
+  --art-fg-3: var(--art-white-50);
+  --art-fg-disabled: var(--art-gray-500);
+  --art-fg-inverse: #131416;
+  --art-border-subtle: var(--art-white-5);
+  --art-border: var(--art-white-10);
+  --art-border-strong: var(--art-white-20);
+  --art-fill: var(--art-white-5);
+  --art-fill-hover: var(--art-white-10);
+  --art-fill-active: var(--art-white-14);
+  --art-fill-quiet: var(--art-white-4);
+  --art-accent: #ffc43d;
+  --art-accent-ink: #1d1503;
+  --art-accent-edge: #c98f06;
+  --art-info: #3d7bff;
+  --art-success: #2fc25b;
+  --art-warning: #ffb020;
+  --art-danger: #ff3b4e;
+  --art-pink: #ff2e7e;
+  --art-violet: #9d5cff;
+  --art-shadow-sheen: inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+  --art-shadow-overlay: inset 0 1px 0 0 rgb(255 255 255 / 0.05), 0 16px 48px -12px rgb(0 0 0 / 0.6), 0 4px 12px -4px rgb(0 0 0 / 0.4);
+}
+:root {
+  --art-space-0-5: 2px;
+  --art-space-1: 4px;
+  --art-space-1-5: 6px;
+  --art-space-2: 8px;
+  --art-space-2-5: 10px;
+  --art-space-3: 12px;
+  --art-space-4: 16px;
+  --art-space-5: 20px;
+  --art-space-6: 24px;
+  --art-space-8: 32px;
+  --art-space-10: 40px;
+  --art-space-12: 48px;
+  --art-space-16: 64px;
+  --art-space-20: 80px;
+  --art-space-24: 96px;
+  --art-radius-xs: 4px;
+  --art-radius-sm: 8px;
+  --art-radius-md: 10px;
+  --art-radius-lg: 12px;
+  --art-radius-xl: 16px;
+  --art-radius-2xl: 24px;
+  --art-radius-full: 9999px;
+  --art-tracking-display: -0.03em;
+  --art-tracking-tight: -0.02em;
+  --art-text-2xs: 0.625rem;
+  --art-text-xs: 0.75rem;
+  --art-text-sm: 0.875rem;
+  --art-text-md: 1rem;
+  --art-text-lg: 1.125rem;
+  --art-text-xl: 1.25rem;
+  --art-text-2xl: 1.75rem;
+  --art-text-3xl: 2.25rem;
+  --art-text-4xl: 3rem;
+  --art-text-5xl: 4rem;
+  --art-z-base: 0;
+  --art-z-sticky: 10;
+  --art-z-header: 40;
+  --art-z-overlay: 50;
+  --art-z-popover: 60;
+  --art-z-toast: 70;
+  --font-display: 'Inter Tight', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --text-type-art-text-2xs: 400 0.625rem/1.4 var(--font-display);
+  --text-type-art-text-xs: 400 0.75rem/1.4 var(--font-display);
+  --text-type-art-text-sm: 400 0.875rem/1.4 var(--font-display);
+  --text-type-art-text-md: 400 1rem/1.4 var(--font-display);
+  --text-type-art-text-lg: 400 1.125rem/1.4 var(--font-display);
+  --text-type-art-text-xl: 400 1.25rem/1.4 var(--font-display);
+  --text-type-art-text-2xl: 400 1.75rem/1.4 var(--font-display);
+  --text-type-art-text-3xl: 400 2.25rem/1.4 var(--font-display);
+  --text-type-art-text-4xl: 400 3rem/1.4 var(--font-display);
+  --text-type-art-text-5xl: 400 4rem/1.4 var(--font-display);
+}
+.type-art-text-2xs {
+  font-family: var(--font-display);
+  font-size: 0.625rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-xs {
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-sm {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-md {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-lg {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-xl {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-2xl {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-3xl {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-4xl {
+  font-family: var(--font-display);
+  font-size: 3rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.type-art-text-5xl {
+  font-family: var(--font-display);
+  font-size: 4rem;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}

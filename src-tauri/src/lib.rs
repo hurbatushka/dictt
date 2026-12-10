@@ -1,0 +1,120 @@
+mod ai;
+mod asr;
+mod audio;
+mod commands;
+mod dictation;
+mod fullscreen;
+mod hotkey;
+mod hud;
+mod insert;
+mod live;
+mod permissions;
+mod settings;
+mod tray;
+mod updater;
+
+use hotkey::Action;
+use settings::SettingsState;
+use std::sync::Mutex;
+use tauri::{Manager, RunEvent, WindowEvent};
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).try_init();
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--autostart"]),
+        ))
+        .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::set_settings,
+            commands::capture_hotkey,
+            commands::get_model_info,
+            commands::permissions_status,
+            commands::open_permission_settings,
+            commands::start_dictation,
+            commands::stop_dictation,
+            commands::cancel_dictation,
+            commands::get_last_text,
+            commands::check_update,
+            commands::install_update,
+            commands::set_ai_key,
+            commands::has_ai_key,
+            commands::list_ai_models,
+            commands::test_ai,
+        ])
+        .on_window_event(|window, event| {
+            if window.label() == "settings"
+                && let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let (s, existed) = settings::load(&handle);
+            app.manage(SettingsState(Mutex::new(s.clone())));
+            let dictation = dictation::Dictation::new(handle.clone());
+            app.manage(dictation.clone());
+
+            #[cfg(target_os = "macos")]
+            {
+                let policy = if s.show_in_dock {
+                    tauri::ActivationPolicy::Regular
+                } else {
+                    tauri::ActivationPolicy::Accessory
+                };
+                app.set_activation_policy(policy);
+                prompt_accessibility_once(&handle);
+            }
+
+            hud::init(&handle);
+            tray::init(&handle)?;
+            asr::load_async(&handle);
+            hotkey::start(&s, move |action| {
+                // hotkey threads only: dictation methods must stay off the main thread
+                match action {
+                    Action::Start => dictation.start(),
+                    Action::Stop => dictation.stop(),
+                    Action::Cancel => dictation.cancel(),
+                }
+            });
+            updater::spawn_background(&handle);
+            if !existed {
+                let _ = settings::save(&handle, &s);
+                commands::sync_autostart(&handle, s.launch_at_login);
+                if !std::env::args().any(|a| a == "--autostart") {
+                    tray::show_settings(&handle);
+                }
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|app, event| match event {
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => tray::show_settings(app),
+        _ => {
+            let _ = app;
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn prompt_accessibility_once(app: &tauri::AppHandle) {
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    let marker = dir.join(".accessibility-prompted");
+    if marker.exists() || permissions::accessibility(false) {
+        return;
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&marker, b"1");
+    permissions::accessibility(true);
+}
+

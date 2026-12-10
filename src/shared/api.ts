@@ -1,0 +1,134 @@
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { listen as tauriListen } from "@tauri-apps/api/event";
+import {
+  type AiProvider,
+  DEFAULT_SETTINGS,
+  type Hotkey,
+  type Position,
+  type Settings,
+} from "./settings";
+
+export type DictationState = "idle" | "listening" | "processing" | "done" | "error" | "cancelled";
+export type Permissions = { microphone: "granted" | "denied" | "unknown"; accessibility: boolean };
+export type PermissionKind = "microphone" | "accessibility";
+export type UpdateInfo = {
+  status: "upToDate" | "available" | "notConfigured" | "error";
+  version?: string;
+  notes?: string;
+  date?: string;
+  message?: string;
+};
+
+export type AiTestResult = { ok: boolean; ms: number; sample?: string; message?: string };
+
+type Commands = {
+  set_ai_key: { args: { provider: AiProvider; key: string }; ret: undefined };
+  has_ai_key: { args: { provider: AiProvider }; ret: boolean };
+  list_ai_models: { args: { provider: AiProvider }; ret: string[] };
+  test_ai: { args: undefined; ret: AiTestResult };
+  get_settings: { args: undefined; ret: Settings };
+  set_settings: { args: { settings: Settings }; ret: Settings };
+  capture_hotkey: { args: undefined; ret: Hotkey };
+  permissions_status: { args: undefined; ret: Permissions };
+  open_permission_settings: { args: { kind: PermissionKind }; ret: undefined };
+  start_dictation: { args: undefined; ret: undefined };
+  stop_dictation: { args: undefined; ret: undefined };
+  cancel_dictation: { args: undefined; ret: undefined };
+  get_last_text: { args: undefined; ret: string | null };
+  check_update: { args: undefined; ret: UpdateInfo };
+  install_update: { args: undefined; ret: undefined };
+};
+
+export type Events = {
+  "dictation://state": { state: DictationState; message?: string };
+  "dictation://level": { level: number };
+  "dictation://partial": { text: string };
+  "dictation://inserted": { text: string };
+  "settings://changed": Settings;
+  "hud://position": { position: Position };
+  "update://available": { version?: string; notes?: string };
+  "update://progress": { downloaded: number; total: number | null };
+  "update://error": { message: string };
+};
+
+const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+// Браузерный режим: настройки в памяти, чтобы интерфейс можно было смотреть без Tauri.
+let memory: Settings = structuredClone(DEFAULT_SETTINGS);
+const bus = new EventTarget();
+
+function emitLocal<K extends keyof Events>(name: K, payload: Events[K]) {
+  bus.dispatchEvent(new CustomEvent(name, { detail: payload }));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const fallbacks: {
+  [K in keyof Commands]: (args: Commands[K]["args"]) => Promise<Commands[K]["ret"]>;
+} = {
+  get_settings: async () => memory,
+  set_settings: async (a) => {
+    memory = a?.settings ?? memory;
+    emitLocal("settings://changed", memory);
+    return memory;
+  },
+  capture_hotkey: async () => {
+    await sleep(900);
+    return { code: 58, label: "Левый ⌥ Option" };
+  },
+  permissions_status: async () => ({ microphone: "granted", accessibility: true }),
+  open_permission_settings: async () => {},
+  start_dictation: async () => {},
+  stop_dictation: async () => {},
+  cancel_dictation: async () => {},
+  get_last_text: async () => null,
+  check_update: async () => ({ status: "notConfigured" }),
+  install_update: async () => {},
+  set_ai_key: async () => {},
+  has_ai_key: async () => false,
+  list_ai_models: async () => [],
+  test_ai: async () => ({ ok: false, ms: 0, message: "Только в приложении" }),
+};
+
+function invoke<K extends keyof Commands>(
+  cmd: K,
+  ...rest: Commands[K]["args"] extends undefined ? [] : [Commands[K]["args"]]
+): Promise<Commands[K]["ret"]> {
+  const args = rest[0] as Commands[K]["args"];
+  if (inTauri()) return tauriInvoke(cmd, args as Record<string, unknown> | undefined);
+  return fallbacks[cmd](args);
+}
+
+export async function listen<K extends keyof Events>(
+  name: K,
+  cb: (payload: Events[K]) => void,
+): Promise<() => void> {
+  if (inTauri()) return tauriListen<Events[K]>(name, (e) => cb(e.payload));
+  const handler = (e: Event) => cb((e as CustomEvent<Events[K]>).detail);
+  bus.addEventListener(name, handler);
+  return () => bus.removeEventListener(name, handler);
+}
+
+export async function getAppVersion(): Promise<string> {
+  if (!inTauri()) return "0.1.0";
+  const { getVersion } = await import("@tauri-apps/api/app");
+  return getVersion();
+}
+
+export const api = {
+  getSettings: () => invoke("get_settings"),
+  setSettings: (settings: Settings) => invoke("set_settings", { settings }),
+  captureHotkey: () => invoke("capture_hotkey"),
+  permissionsStatus: () => invoke("permissions_status"),
+  openPermissionSettings: (kind: PermissionKind) => invoke("open_permission_settings", { kind }),
+  startDictation: () => invoke("start_dictation"),
+  stopDictation: () => invoke("stop_dictation"),
+  cancelDictation: () => invoke("cancel_dictation"),
+  getLastText: () => invoke("get_last_text"),
+  checkUpdate: () => invoke("check_update"),
+  installUpdate: () => invoke("install_update"),
+  setAiKey: (provider: AiProvider, key: string) => invoke("set_ai_key", { provider, key }),
+  hasAiKey: (provider: AiProvider) => invoke("has_ai_key", { provider }),
+  listAiModels: (provider: AiProvider) => invoke("list_ai_models", { provider }),
+  testAi: () => invoke("test_ai"),
+};

@@ -1,0 +1,88 @@
+import { useEffect, useState } from "react";
+import { getAppVersion } from "../../../shared/api";
+import { Badge, Button, IconInfo, Notice, Progress, Switch, Text } from "../../../shared/ds";
+import { RowGroup } from "../RowGroup";
+import type { SectionProps } from "../Section";
+import type { Updater } from "./useUpdater";
+
+function Status({ u }: { u: Updater }) {
+  const info = u.info;
+  if (!info) return <Text tone={2}>Пока не проверяли.</Text>;
+  if (info.status === "upToDate") return <Text tone={2}>У вас последняя версия</Text>;
+  if (info.status === "notConfigured") return <Text tone={2}>Обновления ещё не настроены</Text>;
+  if (info.status === "error")
+    return (
+      <Text style={{ color: "var(--art-danger)" }}>{info.message ?? "Не удалось проверить"}</Text>
+    );
+  return (
+    <div className="upd__avail">
+      <div className="upd__line">
+        <Text weight="semibold">Доступна версия {info.version}</Text>
+        <Badge tone="accent">новое</Badge>
+      </div>
+      {info.notes && (
+        <div className="card upd__notes">
+          <Text size="xs" tone={2}>
+            {info.notes}
+          </Text>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function UpdatesBlock({
+  settings,
+  update,
+  updater: u,
+}: SectionProps & { updater: Updater }) {
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    getAppVersion().then(setVersion);
+  }, []);
+  const pct =
+    u.progress?.total && u.progress.total > 0
+      ? u.progress.downloaded / u.progress.total
+      : undefined;
+  const available = u.info?.status === "available";
+
+  return (
+    <div className="upd">
+      <Text weight="semibold">Обновления</Text>
+      <Text size="xs" tone={3}>
+        Сейчас стоит версия {version}
+      </Text>
+      <Status u={u} />
+      {u.installing && <Progress value={pct} showValue label="Скачиваю обновление" />}
+      {u.error && (
+        <Notice icon={<IconInfo />} title="Не получилось обновить" description={u.error} />
+      )}
+      <div>
+        {available ? (
+          <Button variant="primary" press loading={u.installing} onClick={u.install}>
+            Установить и перезапустить
+          </Button>
+        ) : (
+          <Button variant="secondary" loading={u.checking} onClick={u.check}>
+            Проверить
+          </Button>
+        )}
+      </div>
+      <RowGroup
+        rows={[
+          {
+            label: "Проверять автоматически",
+            caption: "Раз в 6 часов, скачивание только с вашего согласия",
+            control: (
+              <Switch
+                aria-label="Проверять автоматически"
+                checked={settings.autoUpdate}
+                onCheckedChange={(autoUpdate) => update({ autoUpdate })}
+              />
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}

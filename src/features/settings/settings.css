@@ -1,0 +1,98 @@
+.settings {
+  display: flex;
+  height: 100%;
+  padding: var(--art-space-3);
+  gap: var(--art-space-3);
+}
+.settings__main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--art-space-8) var(--art-space-10);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-2-5);
+  padding: var(--art-space-1);
+}
+.brand__mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--art-radius-sm);
+  background: var(--art-accent);
+  color: var(--art-accent-ink);
+}
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.dot-new {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--art-accent);
+  display: inline-block;
+}
+
+.sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-2);
+  max-width: 720px;
+}
+.sec__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-5);
+  margin-top: var(--art-space-5);
+}
+.fb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-2);
+  align-items: flex-start;
+}
+.fb__label {
+  font-size: var(--art-text-sm);
+  font-weight: 500;
+  color: var(--art-fg);
+}
+.card {
+  padding: var(--art-space-4);
+  border-radius: var(--art-radius-xl);
+  background: var(--art-bg-raised);
+  box-shadow: inset 0 0 0 1px var(--art-border-subtle);
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+.hotkey-btn {
+  min-width: 200px;
+  padding: var(--art-space-2-5) var(--art-space-4);
+  border: 1px solid var(--art-border);
+  border-radius: var(--art-radius-md);
+  background: var(--art-bg-raised);
+  color: var(--art-fg);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 160ms,
+    background 160ms;
+}
+.hotkey-btn:hover {
+  background: var(--art-bg-raised-2);
+}
+.hotkey-btn:focus-visible {
+  box-shadow: var(--art-focus-ring);
+}
+.hotkey-btn[data-waiting="true"] {
+  border-color: var(--art-accent);
+  color: var(--art-accent);
+}

@@ -1,0 +1,48 @@
+.rg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-2);
+}
+.rg__title {
+  font-family: var(--art-font-mono);
+  font-size: var(--art-text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--art-fg-3);
+}
+.rg__card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--art-bg-raised);
+  border: 1px solid var(--art-border);
+  border-radius: var(--art-radius-xl);
+}
+.rg__track {
+  border-radius: 0;
+}
+.rg__row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--art-space-4);
+  padding: 14px 18px;
+}
+.rg__row + .rg__row {
+  border-top: 1px solid var(--art-border-subtle);
+}
+.rg__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rg__control {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}

@@ -1,0 +1,41 @@
+.dict__form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: var(--art-space-3);
+}
+.dict__form .fb {
+  align-items: stretch;
+}
+.dict__list {
+  position: relative;
+  isolation: isolate;
+  padding: var(--art-space-2);
+  display: flex;
+  flex-direction: column;
+}
+.dict__list > :not(.art-list-track) {
+  position: relative;
+  z-index: 1;
+}
+.dict__track {
+  border-radius: var(--art-radius-sm);
+}
+.dict__row {
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-3);
+  padding: var(--art-space-2) var(--art-space-3);
+}
+.dict__pair {
+  flex: 1;
+  display: flex;
+  gap: var(--art-space-2);
+  min-width: 0;
+}
+.dict__arrow {
+  color: var(--art-fg-3);
+}
+.dict__empty {
+  padding: var(--art-space-4) 0;
+}
