@@ -161,13 +161,7 @@
 .look__screen .ind-stage[data-edge="true"] .ind {
   --edge-radius: 7px;
 }
-.look__screen .edge__glow {
-  padding: calc(4px + var(--ew) * 10px);
-  filter: blur(calc(4px + var(--ew) * 6px));
-}
-.look__screen .edge__ring {
-  padding: calc(1px + var(--ew) * 2px);
-}
+
 .ind-col[data-off] > :not(:last-child) {
   opacity: 0.4;
   transition: opacity 160ms;

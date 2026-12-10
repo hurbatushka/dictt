@@ -130,19 +130,112 @@ function paintWave(cells: HTMLElement[], f: Frame) {
   });
 }
 
-/** Свечение по краям экрана: переливающаяся рамка, толщина от громкости. */
+/** Точка на периметре прямоугольника: s от 0 до 1 по часовой стрелке от левого верхнего угла. */
+function onEdge(s: number, w: number, h: number): [number, number] {
+  const p = 2 * (w + h);
+  let d = (((s % 1) + 1) % 1) * p;
+  if (d < w) return [d, 0];
+  d -= w;
+  if (d < h) return [w, d];
+  d -= h;
+  if (d < w) return [w - d, h];
+  d -= w;
+  return [0, h - d];
+}
+
+const EDGE_COLORS = [
+  "",
+  "255, 77, 141",
+  "167, 123, 255",
+  "90, 216, 255",
+  "255, 196, 61",
+  "255, 122, 69",
+];
+/** Пятна света: смещение по периметру, скорость, частота «дыхания». */
+const EDGE_BLOBS = Array.from({ length: 9 }, (_, i) => ({
+  at: i / 9 + 0.03 * Math.sin(i * 7.1),
+  speed: (i % 2 ? 1 : -1) * (0.012 + 0.006 * ((i * 3) % 4)),
+  breath: 0.6 + 0.25 * ((i * 5) % 7),
+  color: i % EDGE_COLORS.length,
+}));
+
+/** Свечение по краям экрана, как у орба: мягкие цветные пятна плывут вдоль краёв и раздуваются от голоса. */
 function paintEdge(cells: HTMLElement[], f: Frame) {
-  const box = cells[0]?.parentElement;
-  if (!box) return;
-  let w = 0.25;
-  if (f.state === "listening") w = 0.3 + 0.7 * clamp(f.level * 1.6);
-  else if (f.state === "processing") w = f.reduced ? 0.35 : 0.3 + 0.15 * Math.sin(f.t * 4);
-  else if (f.state === "done") w = 0.6;
-  const prev = Number(box.dataset.w ?? 0);
-  const next = prev + (w - prev) * 0.25;
-  box.dataset.w = String(next);
-  box.style.setProperty("--ew", next.toFixed(3));
-  box.style.setProperty("--ang", `${f.reduced ? 0 : ((f.t * 40) % 360).toFixed(1)}deg`);
+  const cv = cells[0] as HTMLCanvasElement | undefined;
+  if (!cv) return;
+  const w = cv.clientWidth;
+  const h = cv.clientHeight;
+  if (!w || !h) return;
+  // свечение размытое, полного разрешения не нужно: экономим на огромном холсте
+  const k = Math.min(1, 1200 / Math.max(w, h));
+  if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) {
+    cv.width = Math.round(w * k);
+    cv.height = Math.round(h * k);
+  }
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  const W = cv.width;
+  const H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "lighter";
+
+  let energy = 0.25;
+  if (f.state === "listening") energy = 0.3 + 0.7 * clamp(f.level * 1.6);
+  else if (f.state === "processing") energy = f.reduced ? 0.3 : 0.25 + 0.1 * Math.sin(f.t * 4);
+  else if (f.state === "done") energy = 0.55;
+  const prev = Number(cv.dataset.e ?? 0);
+  const e = prev + (energy - prev) * 0.18;
+  cv.dataset.e = String(e);
+
+  const base = getComputedStyle(cv).getPropertyValue("--c").trim() || "255, 255, 255";
+  const palette = [base, ...EDGE_COLORS.slice(1)].map((c) => c.split(",").map(Number));
+  const size = Math.min(W, H);
+  const t = f.reduced ? 0 : f.t;
+  const tau = Math.PI * 2;
+
+  // 1) непрерывная полоса: толщина и цвет плавно меняются вдоль края и во времени
+  // шаг между пятнами меньше их радиуса, чтобы полоса сливалась без «бусин»
+  const N = Math.ceil((2 * (W + H)) / (size * 0.022));
+  for (let i = 0; i < N; i++) {
+    const u = i / N;
+    const [x, y] = onEdge(u, W, H);
+    const wob =
+      0.5 + 0.3 * Math.sin(u * tau * 3 + t * 1.3) + 0.2 * Math.sin(u * tau * 7 - t * 0.8 + 1.1);
+    const r = size * (0.05 + 0.08 * e * wob);
+    // цвет плывёт по кругу палитры
+    const pos = (((u + t * 0.03) % 1) + 1) % 1;
+    const ci = pos * palette.length;
+    const c0 = palette[Math.floor(ci) % palette.length];
+    const c1 = palette[(Math.floor(ci) + 1) % palette.length];
+    const m = ci - Math.floor(ci);
+    const rgb = c0.map((v, j) => Math.round(v + (c1[j] - v) * m)).join(", ");
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const a = 0.05 + 0.09 * e;
+    g.addColorStop(0, `rgba(${rgb}, ${a.toFixed(3)})`);
+    g.addColorStop(0.5, `rgba(${rgb}, ${(a * 0.5).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // 2) крупные пятна поверх: раздуваются от голоса, у каждого своё дыхание
+  for (const [i, b] of EDGE_BLOBS.entries()) {
+    const [x, y] = onEdge(b.at + t * b.speed, W, H);
+    const pulse = 0.55 + 0.45 * Math.sin(t * b.breath + i * 1.7);
+    const r = size * (0.04 + 0.12 * e * pulse);
+    const rgb = palette[b.color].join(", ");
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const a = 0.15 + 0.4 * e * pulse;
+    g.addColorStop(0, `rgba(${rgb}, ${a.toFixed(3)})`);
+    g.addColorStop(1, `rgba(${rgb}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // тонкая светлая кромка по самому краю, чтобы свечение «держалось» за экран
+  ctx.globalCompositeOperation = "source-over";
+  ctx.strokeStyle = `rgba(255, 255, 255, ${(0.08 + 0.2 * e).toFixed(3)})`;
+  ctx.lineWidth = Math.max(1, size * 0.004);
+  ctx.strokeRect(0, 0, W, H);
 }
 
 export const PAINTERS: Record<Look, (cells: HTMLElement[], f: Frame) => void> = {

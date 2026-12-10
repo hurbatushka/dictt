@@ -18,7 +18,7 @@ function cellCount(s: IndicatorSettings) {
   const island = s.position === "island";
   if (s.look === "bars") return island ? 5 : 7;
   if (s.look === "matrix") return (island ? 12 : s.position === "notch" ? 20 : 22) * ROWS;
-  if (s.look === "wave") return 1;
+  if (s.look === "wave" || s.look === "edge") return 1;
   return 2;
 }
 
@@ -37,13 +37,7 @@ function Cells({ look, n }: { look: IndicatorSettings["look"]; n: number }) {
       </>
     );
   if (look === "wave") return <canvas className="ind__wave" />;
-  if (look === "edge")
-    return (
-      <>
-        <i className="edge__glow" />
-        <i className="edge__ring" />
-      </>
-    );
+  if (look === "edge") return <canvas className="edge__canvas" />;
   return (
     <>
       {Array.from({ length: n }, (_, i) => (

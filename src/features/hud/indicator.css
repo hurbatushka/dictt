@@ -40,7 +40,7 @@
 .ind[data-bg="none"] {
   --off: transparent;
 }
-.ind[data-bg="none"] .ind__viz {
+.ind[data-bg="none"]:not([data-look="edge"]) .ind__viz {
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.6));
 }
 .ind[data-look="blob"][data-pos]:not([data-pos="notch"]):not([data-pos="island"]) {
@@ -245,41 +245,16 @@
   animation: edge-out 360ms ease-in both;
 }
 .ind__viz[data-look="edge"] {
-  --ew: 0.3;
-  --ang: 0deg;
   position: absolute;
   inset: 0;
   height: auto;
   border-radius: inherit;
+  overflow: hidden;
 }
-.edge__ring,
-.edge__glow {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: conic-gradient(
-    from var(--ang),
-    rgb(var(--c)),
-    #ff4d8d,
-    #a77bff,
-    #5ad8ff,
-    #ffc43d,
-    rgb(var(--c))
-  );
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-.edge__ring {
-  padding: calc(2px + var(--ew) * 5px);
-  opacity: 0.95;
-}
-.edge__glow {
-  padding: calc(8px + var(--ew) * 26px);
-  filter: blur(calc(10px + var(--ew) * 14px));
-  opacity: calc(0.35 + var(--ew) * 0.5);
+.edge__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .ind-stage[data-demo] .ind[data-look="edge"] {
   --edge-radius: 10px;
