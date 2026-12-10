@@ -1,6 +1,6 @@
 import { type CSSProperties, useRef } from "react";
 import type { DictationState } from "../../shared/api";
-import { colorOf, type IndicatorSettings } from "../../shared/settings";
+import { colorOf, type EdgeStyle, type IndicatorSettings } from "../../shared/settings";
 import { ROWS } from "./paint";
 import { useElapsed, useLifecycle } from "./useIndicatorLifecycle";
 import { useIndicatorLoop } from "./useIndicatorLoop";
@@ -23,7 +23,7 @@ function cellCount(s: IndicatorSettings) {
 }
 
 /** Содержимое ind__viz для каждого вида. */
-function Cells({ look, n }: { look: IndicatorSettings["look"]; n: number }) {
+function Cells({ look, n, edge }: { look: IndicatorSettings["look"]; n: number; edge: EdgeStyle }) {
   if (look === "blob")
     return (
       <>
@@ -37,7 +37,7 @@ function Cells({ look, n }: { look: IndicatorSettings["look"]; n: number }) {
       </>
     );
   if (look === "wave") return <canvas className="ind__wave" />;
-  if (look === "edge") return <canvas className="edge__canvas" />;
+  if (look === "edge") return <canvas className="edge__canvas" data-style={edge} />;
   return (
     <>
       {Array.from({ length: n }, (_, i) => (
@@ -82,7 +82,7 @@ export function Indicator({ settings, state: given, level, demo = false }: Props
           </div>
         )}
         <div ref={viz} className="ind__viz" data-look={look}>
-          <Cells look={look} n={n} />
+          <Cells look={look} n={n} edge={settings.edge ?? "aura"} />
         </div>
       </div>
     </div>

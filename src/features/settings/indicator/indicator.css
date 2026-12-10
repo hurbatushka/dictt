@@ -166,3 +166,11 @@
   opacity: 0.4;
   transition: opacity 160ms;
 }
+
+.looks--edge {
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+}
+.look__screen--wide {
+  aspect-ratio: 16 / 10;
+}

@@ -3,6 +3,7 @@ import { colorOf, type IndicatorSettings } from "../../../shared/settings";
 import { Indicator } from "../../hud/Indicator";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import { ColorSwatches } from "./ColorSwatches";
+import { EdgeGrid } from "./EdgeGrid";
 import { FullscreenField, isMac } from "./FullscreenField";
 import { LookGrid } from "./LookGrid";
 import { PositionGrid } from "./PositionGrid";
@@ -27,9 +28,12 @@ export function IndicatorSection({ settings, update }: SectionProps) {
         <LookGrid settings={ind} onChange={(look) => set({ look })} />
       </FieldBlock>
       {ind.look === "edge" ? (
-        <Text size="xs" tone={3}>
-          Весь край экрана светится, пока вы говорите, как у новой Siri. Место выбирать не нужно.
-        </Text>
+        <FieldBlock label="Стиль краёв">
+          <EdgeGrid settings={ind} onChange={(edge) => set({ edge })} />
+          <Text size="xs" tone={3}>
+            Весь край экрана светится, пока вы говорите. Место выбирать не нужно.
+          </Text>
+        </FieldBlock>
       ) : (
         <FieldBlock label="Где">
           <PositionGrid value={ind.position} onChange={(position) => set({ position })} />

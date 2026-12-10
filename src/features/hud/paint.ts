@@ -130,44 +130,67 @@ function paintWave(cells: HTMLElement[], f: Frame) {
   });
 }
 
-/** Точка на периметре прямоугольника: s от 0 до 1 по часовой стрелке от левого верхнего угла. */
-function onEdge(s: number, w: number, h: number): [number, number] {
-  const p = 2 * (w + h);
-  let d = (((s % 1) + 1) % 1) * p;
-  if (d < w) return [d, 0];
-  d -= w;
-  if (d < h) return [w, d];
-  d -= h;
-  if (d < w) return [w - d, h];
-  d -= w;
-  return [0, h - d];
+const EDGE_PALETTE = ["255, 77, 141", "167, 123, 255", "90, 216, 255", "255, 196, 61"];
+
+/** Многоцветный конический градиент вокруг центра экрана; яркость участков плывёт во времени. */
+function flowGradient(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  angle: number,
+  colors: string[],
+  t: number,
+  phase: number,
+) {
+  const g = ctx.createConicGradient(angle, W / 2, H / 2);
+  const n = colors.length;
+  for (let i = 0; i <= n; i++) {
+    const a = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.6 + i * 1.9 + phase));
+    g.addColorStop(i / n, `rgba(${colors[i % n]}, ${a.toFixed(3)})`);
+  }
+  return g;
 }
 
-const EDGE_COLORS = [
-  "",
-  "255, 77, 141",
-  "167, 123, 255",
-  "90, 216, 255",
-  "255, 196, 61",
-  "255, 122, 69",
-];
-/** Пятна света: смещение по периметру, скорость, частота «дыхания». */
-const EDGE_BLOBS = Array.from({ length: 9 }, (_, i) => ({
-  at: i / 9 + 0.03 * Math.sin(i * 7.1),
-  speed: (i % 2 ? 1 : -1) * (0.012 + 0.006 * ((i * 3) % 4)),
-  breath: 0.6 + 0.25 * ((i * 5) % 7),
-  color: i % EDGE_COLORS.length,
-}));
+/**
+ * Мягкое свечение контура внутрь экрана: несколько проходов одной линии,
+ * от широкого и прозрачного к узкому и яркому. Получается плавное затухание без «бусин».
+ */
+function glowStroke(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  r: number,
+  style: string | CanvasGradient,
+  width: number,
+  alpha: number,
+  passes = 6,
+) {
+  ctx.strokeStyle = style;
+  for (let i = 0; i < passes; i++) {
+    const k = 1 - i / passes; // 1 → широко
+    ctx.globalAlpha = Math.min(1, alpha * (0.25 + 0.75 * (1 - k) ** 1.5) * (4 / passes));
+    // линия идёт по самому краю: внутрь экрана видна половина её толщины
+    ctx.lineWidth = Math.max(1, width * 2 * k);
+    ctx.beginPath();
+    ctx.roundRect(0, 0, W, H, r);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
 
-/** Свечение по краям экрана, как у орба: мягкие цветные пятна плывут вдоль краёв и раздуваются от голоса. */
+/**
+ * Свечение по краям экрана. Четыре стиля (data-style на холсте):
+ * aura — переливающийся многоцветный контур, comet — световой хвост бежит по контуру,
+ * halo — ровный ореол выбранного цвета дышит с голосом, mist — широкая пастельная дымка.
+ */
 function paintEdge(cells: HTMLElement[], f: Frame) {
   const cv = cells[0] as HTMLCanvasElement | undefined;
   if (!cv) return;
   const w = cv.clientWidth;
   const h = cv.clientHeight;
   if (!w || !h) return;
-  // свечение размытое, полного разрешения не нужно: экономим на огромном холсте
-  const k = Math.min(1, 1200 / Math.max(w, h));
+  // свечение мягкое, полного разрешения не нужно: экономим на огромном холсте
+  const k = Math.min(1, 1400 / Math.max(w, h));
   if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) {
     cv.width = Math.round(w * k);
     cv.height = Math.round(h * k);
@@ -178,64 +201,58 @@ function paintEdge(cells: HTMLElement[], f: Frame) {
   const H = cv.height;
   ctx.clearRect(0, 0, W, H);
   ctx.globalCompositeOperation = "lighter";
+  ctx.lineJoin = "round";
 
-  let energy = 0.25;
-  if (f.state === "listening") energy = 0.3 + 0.7 * clamp(f.level * 1.6);
-  else if (f.state === "processing") energy = f.reduced ? 0.3 : 0.25 + 0.1 * Math.sin(f.t * 4);
-  else if (f.state === "done") energy = 0.55;
+  let energy = 0.2;
+  if (f.state === "listening") energy = 0.25 + 0.75 * clamp(f.level * 1.6);
+  else if (f.state === "processing") energy = f.reduced ? 0.3 : 0.3 + 0.12 * Math.sin(f.t * 3);
+  else if (f.state === "done") energy = 0.5;
   const prev = Number(cv.dataset.e ?? 0);
-  const e = prev + (energy - prev) * 0.18;
+  const e = prev + (energy - prev) * 0.12;
   cv.dataset.e = String(e);
 
   const base = getComputedStyle(cv).getPropertyValue("--c").trim() || "255, 255, 255";
-  const palette = [base, ...EDGE_COLORS.slice(1)].map((c) => c.split(",").map(Number));
   const size = Math.min(W, H);
+  const r = Math.max(6, size * 0.025);
   const t = f.reduced ? 0 : f.t;
-  const tau = Math.PI * 2;
+  const style = cv.dataset.style ?? "aura";
 
-  // 1) непрерывная полоса: толщина и цвет плавно меняются вдоль края и во времени
-  // шаг между пятнами меньше их радиуса, чтобы полоса сливалась без «бусин»
-  const N = Math.ceil((2 * (W + H)) / (size * 0.022));
-  for (let i = 0; i < N; i++) {
-    const u = i / N;
-    const [x, y] = onEdge(u, W, H);
-    const wob =
-      0.5 + 0.3 * Math.sin(u * tau * 3 + t * 1.3) + 0.2 * Math.sin(u * tau * 7 - t * 0.8 + 1.1);
-    const r = size * (0.05 + 0.08 * e * wob);
-    // цвет плывёт по кругу палитры
-    const pos = (((u + t * 0.03) % 1) + 1) % 1;
-    const ci = pos * palette.length;
-    const c0 = palette[Math.floor(ci) % palette.length];
-    const c1 = palette[(Math.floor(ci) + 1) % palette.length];
-    const m = ci - Math.floor(ci);
-    const rgb = c0.map((v, j) => Math.round(v + (c1[j] - v) * m)).join(", ");
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const a = 0.05 + 0.09 * e;
-    g.addColorStop(0, `rgba(${rgb}, ${a.toFixed(3)})`);
-    g.addColorStop(0.5, `rgba(${rgb}, ${(a * 0.5).toFixed(3)})`);
-    g.addColorStop(1, `rgba(${rgb}, 0)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  if (style === "halo") {
+    const breath = 0.85 + 0.15 * Math.sin(t * 1.4);
+    glowStroke(ctx, W, H, r, `rgb(${base})`, size * (0.035 + 0.1 * e) * breath, 0.35 + 0.5 * e, 8);
+    glowStroke(ctx, W, H, r, `rgb(${base})`, Math.max(1, size * 0.004), 0.5 + 0.4 * e, 1);
+  } else if (style === "comet") {
+    // фаза копится, чтобы скорость менялась плавно вместе с голосом
+    const dt = Math.min(0.05, Math.max(0, f.t - Number(cv.dataset.t ?? f.t)));
+    cv.dataset.t = String(f.t);
+    const ph = (Number(cv.dataset.ph ?? 0) + dt * (0.5 + 2.6 * e)) % (Math.PI * 2);
+    cv.dataset.ph = String(f.reduced ? 0 : ph);
+    const tail = 0.18 + 0.22 * e;
+    const g = ctx.createConicGradient(ph, W / 2, H / 2);
+    for (const off of [0, 0.5]) {
+      g.addColorStop(off, `rgba(${base}, 0)`);
+      g.addColorStop(off + tail * 0.6, `rgba(${EDGE_PALETTE[2]}, 0.35)`);
+      g.addColorStop(off + tail, `rgba(${base}, 1)`);
+      g.addColorStop(Math.min(off + tail + 0.004, off + 0.5), `rgba(${base}, 0)`);
+    }
+    glowStroke(ctx, W, H, r, `rgb(${base})`, Math.max(1, size * 0.004), 0.12 + 0.1 * e, 1);
+    glowStroke(ctx, W, H, r, g, size * (0.03 + 0.07 * e), 0.6 + 0.4 * e, 7);
+    glowStroke(ctx, W, H, r, g, Math.max(1.2, size * 0.006), 1, 1);
+  } else if (style === "mist") {
+    const cols = [base, ...EDGE_PALETTE];
+    const g1 = flowGradient(ctx, W, H, t * 0.12, cols, t, 0);
+    const g2 = flowGradient(ctx, W, H, -t * 0.09 + 2, cols.slice().reverse(), t, 2.4);
+    glowStroke(ctx, W, H, r, g1, size * (0.09 + 0.16 * e), 0.3 + 0.35 * e, 8);
+    glowStroke(ctx, W, H, r, g2, size * (0.06 + 0.12 * e), 0.2 + 0.3 * e, 6);
+  } else {
+    const cols = [base, ...EDGE_PALETTE];
+    const g1 = flowGradient(ctx, W, H, t * 0.35, cols, t, 0);
+    const g2 = flowGradient(ctx, W, H, -t * 0.22 + 1.3, cols.slice(1).concat(base), t, 3.1);
+    glowStroke(ctx, W, H, r, g1, size * (0.04 + 0.09 * e), 0.4 + 0.5 * e, 7);
+    glowStroke(ctx, W, H, r, g2, size * (0.025 + 0.06 * e), 0.25 + 0.35 * e, 5);
+    // тонкая яркая кромка
+    glowStroke(ctx, W, H, r, g1, Math.max(1.2, size * 0.005), 0.8 + 0.2 * e, 1);
   }
-
-  // 2) крупные пятна поверх: раздуваются от голоса, у каждого своё дыхание
-  for (const [i, b] of EDGE_BLOBS.entries()) {
-    const [x, y] = onEdge(b.at + t * b.speed, W, H);
-    const pulse = 0.55 + 0.45 * Math.sin(t * b.breath + i * 1.7);
-    const r = size * (0.04 + 0.12 * e * pulse);
-    const rgb = palette[b.color].join(", ");
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const a = 0.15 + 0.4 * e * pulse;
-    g.addColorStop(0, `rgba(${rgb}, ${a.toFixed(3)})`);
-    g.addColorStop(1, `rgba(${rgb}, 0)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  // тонкая светлая кромка по самому краю, чтобы свечение «держалось» за экран
-  ctx.globalCompositeOperation = "source-over";
-  ctx.strokeStyle = `rgba(255, 255, 255, ${(0.08 + 0.2 * e).toFixed(3)})`;
-  ctx.lineWidth = Math.max(1, size * 0.004);
-  ctx.strokeRect(0, 0, W, H);
 }
 
 export const PAINTERS: Record<Look, (cells: HTMLElement[], f: Frame) => void> = {

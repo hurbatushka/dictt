@@ -9,6 +9,8 @@ export type Language = "ru" | "uk" | "en" | "auto";
 
 export type FullscreenPosition = "same" | "notch" | "island" | "top" | "cursor" | "hidden";
 
+export type EdgeStyle = "aura" | "comet" | "halo" | "mist";
+
 export type IndicatorSettings = {
   position: Position;
   look: Look;
@@ -17,6 +19,8 @@ export type IndicatorSettings = {
   opacity: number;
   /** macOS: indicator place over full-screen apps */
   fullscreen: FullscreenPosition;
+  /** стиль свечения для вида «Края экрана» */
+  edge: EdgeStyle;
 };
 
 export type AiMode = "clean" | "rewrite" | "task";
@@ -76,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
     background: "glass",
     opacity: 45,
     fullscreen: "same",
+    edge: "aura",
   },
   language: "ru",
   dictionary: [],

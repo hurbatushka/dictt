@@ -47,6 +47,8 @@ pub struct Indicator {
     pub opacity: u32,
     /// macOS: where to show the indicator over full-screen apps: same|notch|island|top|cursor|hidden
     pub fullscreen: String,
+    /// style of the screen-edge glow: aura|comet|halo|mist
+    pub edge: String,
 }
 
 impl Default for Indicator {
@@ -58,6 +60,7 @@ impl Default for Indicator {
             background: Background::Glass,
             opacity: 45,
             fullscreen: "same".into(),
+            edge: "aura".into(),
         }
     }
 }
