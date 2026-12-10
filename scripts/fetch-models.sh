@@ -7,11 +7,14 @@ REV=58079749c5b6b7a42b5fba3a7d14f9e65af2baa1
 BASE="https://raw.githubusercontent.com/dkaraush/tinyasr/$REV/models"
 mkdir -p models
 
+# Git Bash on Windows has sha256sum but not shasum
+if command -v sha256sum >/dev/null; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
+
 fetch() {
   local name=$1 sum=$2
   if [ -f "models/$name" ]; then echo "models/$name: ok"; return; fi
   curl -fL --retry 3 -o "models/$name.gz" "$BASE/$name.gz"
-  echo "$sum  models/$name.gz" | shasum -a 256 -c -
+  echo "$sum  models/$name.gz" | $SHA -c -
   gunzip -f "models/$name.gz"
 }
 

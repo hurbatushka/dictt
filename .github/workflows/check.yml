@@ -1,0 +1,35 @@
+name: Check
+
+# Compiles the app on macOS and Windows for every push, so platform errors show up before a release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Download speech models
+        shell: bash
+        run: bash scripts/fetch-models.sh
+      - name: Frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bunx biome check src
+      - name: Rust
+        working-directory: src-tauri
+        run: cargo clippy --all-targets
