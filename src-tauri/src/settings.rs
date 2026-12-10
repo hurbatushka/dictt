@@ -120,12 +120,18 @@ impl Default for Settings {
 
 #[cfg(target_os = "macos")]
 pub fn default_hotkey() -> Hotkey {
-    Hotkey { code: 61, label: "Правый ⌥ Option".into() }
+    Hotkey {
+        code: 61,
+        label: "Правый ⌥ Option".into(),
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn default_hotkey() -> Hotkey {
-    Hotkey { code: 0xA5, label: "Правый Alt".into() }
+    Hotkey {
+        code: 0xA5,
+        label: "Правый Alt".into(),
+    }
 }
 
 pub struct SettingsState(pub Mutex<Settings>);
@@ -138,12 +144,17 @@ pub fn current(app: &AppHandle) -> Settings {
 }
 
 fn path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("settings.json"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("settings.json"))
 }
 
 /// Returns the settings and whether the file existed.
 pub fn load(app: &AppHandle) -> (Settings, bool) {
-    let Some(p) = path(app) else { return (Settings::default(), false) };
+    let Some(p) = path(app) else {
+        return (Settings::default(), false);
+    };
     match std::fs::read_to_string(&p) {
         Ok(text) => match serde_json::from_str::<Settings>(&text) {
             Ok(s) => (s, true),

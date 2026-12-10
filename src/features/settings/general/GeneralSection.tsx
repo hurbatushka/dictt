@@ -1,10 +1,11 @@
 import { type Theme, useTheme } from "../../../app/theme";
 import { Slider, Switch, Tabs } from "../../../shared/ds";
-import type { Language, Mode } from "../../../shared/settings";
+import type { Mode } from "../../../shared/settings";
 import { isMac } from "../indicator/FullscreenField";
 import { RowGroup, type RowItem } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import { HotkeyField } from "./HotkeyField";
+import { LanguageField } from "./LanguageField";
 import { PermissionsNotice } from "./PermissionsNotice";
 
 const MODES = [
@@ -17,13 +18,6 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "system", label: "Как в системе" },
   { value: "light", label: "Светлая" },
   { value: "dark", label: "Тёмная" },
-];
-
-const LANGS: { value: Language; label: string }[] = [
-  { value: "ru", label: "Русский" },
-  { value: "uk", label: "Українська" },
-  { value: "en", label: "English" },
-  { value: "auto", label: "Сам определит" },
 ];
 
 const HINTS: Record<Mode, string> = {
@@ -106,13 +100,7 @@ export function GeneralSection({ settings: s, update }: SectionProps) {
         />
       </FieldBlock>
       <FieldBlock label="Язык речи">
-        <Tabs
-          variant="segmented"
-          items={LANGS}
-          value={s.language}
-          onValueChange={(language) => update({ language })}
-          aria-label="Язык речи"
-        />
+        <LanguageField value={s.language} onChange={(language) => update({ language })} />
       </FieldBlock>
       <RowGroup
         title="Распознавание"

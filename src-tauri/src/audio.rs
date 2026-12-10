@@ -30,7 +30,10 @@ impl Recorder {
                 }
             })
             .map_err(|e| e.to_string())?;
-        let rec = Recorder { stop: Some(stop_tx), handle: Some(handle) };
+        let rec = Recorder {
+            stop: Some(stop_tx),
+            handle: Some(handle),
+        };
         match init_rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok(())) => Ok(rec),
             Ok(Err(e)) => Err(e),
@@ -53,8 +56,14 @@ impl Drop for Recorder {
 fn build(on_chunk: impl FnMut(Vec<f32>) + Send + 'static) -> Result<Stream, String> {
     let host = cpal::default_host();
     let device = host.default_input_device().ok_or("Микрофон не найден")?;
-    let supported = device.default_input_config().map_err(|e| format!("Микрофон: {e}"))?;
-    let proc = Processor::new(supported.sample_rate().0 as f64, supported.channels() as usize, on_chunk);
+    let supported = device
+        .default_input_config()
+        .map_err(|e| format!("Микрофон: {e}"))?;
+    let proc = Processor::new(
+        supported.sample_rate().0 as f64,
+        supported.channels() as usize,
+        on_chunk,
+    );
     let format = supported.sample_format();
     log::info!(
         "microphone: {} ({} Hz, {} ch, {format:?})",
@@ -78,7 +87,6 @@ fn make<T: SizedSample + Send + 'static>(
     device: &cpal::Device,
     config: &StreamConfig,
     mut proc: Processor,
-
 ) -> Result<Stream, String>
 where
     f32: cpal::FromSample<T>,
@@ -86,7 +94,12 @@ where
     device
         .build_input_stream(
             config,
-            move |data: &[T], _| proc.feed(data.iter().map(|s| <f32 as cpal::FromSample<T>>::from_sample_(*s))),
+            move |data: &[T], _| {
+                proc.feed(
+                    data.iter()
+                        .map(|s| <f32 as cpal::FromSample<T>>::from_sample_(*s)),
+                )
+            },
             |e| log::error!("audio stream error: {e}"),
             None,
         )

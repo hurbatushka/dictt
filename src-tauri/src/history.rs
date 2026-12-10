@@ -23,11 +23,17 @@ pub struct HistoryState {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("history.json"))
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("history.json"))
 }
 
 /// Loads the file into a fresh state. Missing or corrupt file gives an empty list.
@@ -42,7 +48,10 @@ pub fn load(app: &AppHandle) -> HistoryState {
         }
     }
     items.truncate(LIMIT);
-    HistoryState { items: Mutex::new(items), io: Mutex::new(()) }
+    HistoryState {
+        items: Mutex::new(items),
+        io: Mutex::new(()),
+    }
 }
 
 fn state(app: &AppHandle) -> tauri::State<'_, HistoryState> {
@@ -84,7 +93,11 @@ pub fn add(app: &AppHandle, text: &str) -> Entry {
         let mut items = lock(&s);
         let at = now_ms();
         let id = items.first().map_or(at, |e| at.max(e.id + 1));
-        let entry = Entry { id, at, text: text.to_string() };
+        let entry = Entry {
+            id,
+            at,
+            text: text.to_string(),
+        };
         items.insert(0, entry.clone());
         items.truncate(LIMIT);
         entry

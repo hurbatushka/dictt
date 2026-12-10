@@ -40,7 +40,11 @@ fn island(s: &Settings) -> bool {
 fn apply_background(w: &WebviewWindow, s: &Settings) {
     let (_, h) = window_size(s);
     let own_look = matches!(s.indicator.look.as_str(), "blob" | "edge");
-    let want = if s.indicator.background == Background::Glass && !island(s) && !own_look { (h * 5.0) as u32 } else { 0 };
+    let want = if s.indicator.background == Background::Glass && !island(s) && !own_look {
+        (h * 5.0) as u32
+    } else {
+        0
+    };
     let have = VIBRANCY.load(Ordering::Relaxed);
     if want == have {
         return;
@@ -60,7 +64,13 @@ fn apply_background(w: &WebviewWindow, s: &Settings) {
     let mut applied = 0;
     if want != 0 {
         #[cfg(target_os = "macos")]
-        let ok = window_vibrancy::apply_vibrancy(w, window_vibrancy::NSVisualEffectMaterial::HudWindow, None, Some(h / 2.0)).is_ok();
+        let ok = window_vibrancy::apply_vibrancy(
+            w,
+            window_vibrancy::NSVisualEffectMaterial::HudWindow,
+            None,
+            Some(h / 2.0),
+        )
+        .is_ok();
         #[cfg(target_os = "windows")]
         let ok = window_vibrancy::apply_acrylic(w, Some((18, 18, 18, 125))).is_ok();
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -86,7 +96,9 @@ mod glass {
     /// `Some(radius)` shows the glass, `None` hides it. Returns false when unavailable.
     /// Main thread only.
     pub fn set(w: &WebviewWindow, radius: Option<f64>) -> bool {
-        let Some(cls) = AnyClass::get(c"NSGlassEffectView") else { return false };
+        let Some(cls) = AnyClass::get(c"NSGlassEffectView") else {
+            return false;
+        };
         let Ok(ns) = w.ns_window() else { return false };
         if ns.is_null() {
             return false;
@@ -132,7 +144,9 @@ mod glass {
 
 /// The monitor under the mouse pointer (the one the user works on), else the primary one.
 fn current_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
-    let cursor = app.cursor_position().unwrap_or(PhysicalPosition::new(0.0, 0.0));
+    let cursor = app
+        .cursor_position()
+        .unwrap_or(PhysicalPosition::new(0.0, 0.0));
     let monitors = app.available_monitors().unwrap_or_default();
     monitors
         .iter()
@@ -153,20 +167,34 @@ fn edge(s: &Settings) -> bool {
 
 /// "Edge" look: the window covers the whole monitor (clicks pass through it).
 fn cover_monitor(app: &AppHandle, w: &WebviewWindow) {
-    let Some(m) = current_monitor(app) else { return };
+    let Some(m) = current_monitor(app) else {
+        return;
+    };
     let _ = w.set_size(tauri::PhysicalSize::new(m.size().width, m.size().height));
     let _ = w.set_position(*m.position());
 }
 
 fn position(app: &AppHandle, w: &WebviewWindow, s: &Settings) {
-    let cursor = app.cursor_position().unwrap_or(PhysicalPosition::new(0.0, 0.0));
+    let cursor = app
+        .cursor_position()
+        .unwrap_or(PhysicalPosition::new(0.0, 0.0));
     let mon = current_monitor(app);
     let Some(m) = mon else { return };
     let Ok(size) = w.outer_size() else { return };
     let k = m.scale_factor();
-    let (mx, my, mw, mh) = (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32);
+    let (mx, my, mw, mh) = (
+        m.position().x,
+        m.position().y,
+        m.size().width as i32,
+        m.size().height as i32,
+    );
     let work = m.work_area();
-    let (wx, wy, ww, wh) = (work.position.x, work.position.y, work.size.width as i32, work.size.height as i32);
+    let (wx, wy, ww, wh) = (
+        work.position.x,
+        work.position.y,
+        work.size.width as i32,
+        work.size.height as i32,
+    );
     let (w_, h_) = (size.width as i32, size.height as i32);
     let d = |v: f64| (v * k) as i32;
     let center = |x: i32, width: i32| x + (width - w_) / 2;
@@ -241,9 +269,17 @@ fn effective(s: Settings) -> Option<Settings> {
 }
 
 fn show_now(app: &AppHandle) {
-    let Some(w) = app.get_webview_window("hud") else { return };
-    let Some(s) = effective(settings::current(app)) else { return };
-    let _ = app.emit_to("hud", "hud://position", serde_json::json!({ "position": s.indicator.position }));
+    let Some(w) = app.get_webview_window("hud") else {
+        return;
+    };
+    let Some(s) = effective(settings::current(app)) else {
+        return;
+    };
+    let _ = app.emit_to(
+        "hud",
+        "hud://position",
+        serde_json::json!({ "position": s.indicator.position }),
+    );
     if edge(&s) {
         apply_background(&w, &s);
         cover_monitor(app, &w);

@@ -11,7 +11,8 @@ pub fn dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     return std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Logs/by.ivan.dictt"));
     #[cfg(target_os = "windows")]
-    return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("by.ivan.dictt").join("logs"));
+    return std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join("by.ivan.dictt").join("logs"));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state/dictt"));
 }
@@ -38,14 +39,29 @@ pub fn init() {
         std::fs::create_dir_all(&d).ok()?;
         let path = d.join("dictt.log");
         // keep the log small: start over when it grows past 2 MB
-        let big = std::fs::metadata(&path).map(|m| m.len() > MAX_BYTES).unwrap_or(false);
-        OpenOptions::new().create(true).append(!big).write(true).truncate(big).open(path).ok()
+        let big = std::fs::metadata(&path)
+            .map(|m| m.len() > MAX_BYTES)
+            .unwrap_or(false);
+        OpenOptions::new()
+            .create(true)
+            .append(!big)
+            .write(true)
+            .truncate(big)
+            .open(path)
+            .ok()
     });
     let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
         .format_timestamp_millis()
-        .target(env_logger::Target::Pipe(Box::new(Tee(file.map(Mutex::new)))))
+        .target(env_logger::Target::Pipe(Box::new(
+            Tee(file.map(Mutex::new)),
+        )))
         .try_init();
-    log::info!("dictt {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    log::info!(
+        "dictt {} on {} {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log::error!("panic: {info}");

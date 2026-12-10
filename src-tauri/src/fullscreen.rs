@@ -9,48 +9,80 @@ use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
 use core_graphics::display::CGDisplay;
-use core_graphics::window::{copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly};
+use core_graphics::window::{
+    copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
+    kCGWindowListOptionOnScreenOnly,
+};
 
 fn num(d: &CFDictionary<CFString, CFType>, key: &'static str) -> Option<f64> {
-    d.find(CFString::from_static_string(key))?.downcast::<CFNumber>()?.to_f64()
+    d.find(CFString::from_static_string(key))?
+        .downcast::<CFNumber>()?
+        .to_f64()
 }
 
 /// True when the topmost normal window of another app fills an entire display.
 pub fn active() -> bool {
-    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) else {
+    let Some(list) = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    ) else {
         return false;
     };
     let me = std::process::id() as f64;
-    let displays: Vec<_> = CGDisplay::active_displays().unwrap_or_default().into_iter().map(|id| CGDisplay::new(id).bounds()).collect();
+    let displays: Vec<_> = CGDisplay::active_displays()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| CGDisplay::new(id).bounds())
+        .collect();
     for ptr in list.get_all_values() {
         // SAFETY: every element of the window info array is a CFDictionary.
-        let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(ptr as _) };
+        let d: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(ptr as _) };
         if num(&d, "kCGWindowLayer") != Some(0.0) || num(&d, "kCGWindowOwnerPID") == Some(me) {
             continue;
         }
-        let Some(b) = d.find(CFString::from_static_string("kCGWindowBounds")).and_then(|v| v.downcast::<CFDictionary>()) else {
+        let Some(b) = d
+            .find(CFString::from_static_string("kCGWindowBounds"))
+            .and_then(|v| v.downcast::<CFDictionary>())
+        else {
             return false;
         };
         // SAFETY: the bounds value is a CFDictionary of CFString -> CFNumber.
-        let b: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(b.as_concrete_TypeRef()) };
-        let (Some(x), Some(y), Some(w), Some(h)) = (num(&b, "X"), num(&b, "Y"), num(&b, "Width"), num(&b, "Height")) else {
+        let b: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(b.as_concrete_TypeRef()) };
+        let (Some(x), Some(y), Some(w), Some(h)) = (
+            num(&b, "X"),
+            num(&b, "Y"),
+            num(&b, "Width"),
+            num(&b, "Height"),
+        ) else {
             return false;
         };
         let near = |a: f64, b: f64| (a - b).abs() < 2.0;
-        return displays.iter().any(|r| near(r.origin.x, x) && near(r.origin.y, y) && near(r.size.width, w) && near(r.size.height, h));
+        return displays.iter().any(|r| {
+            near(r.origin.x, x)
+                && near(r.origin.y, y)
+                && near(r.size.width, w)
+                && near(r.size.height, h)
+        });
     }
     false
 }
 
 unsafe extern "C" {
-    fn object_setClass(obj: *mut std::ffi::c_void, cls: *const std::ffi::c_void) -> *const std::ffi::c_void;
+    fn object_setClass(
+        obj: *mut std::ffi::c_void,
+        cls: *const std::ffi::c_void,
+    ) -> *const std::ffi::c_void;
 }
 
 /// Re-classes the window as a non-activating, floating `NSPanel`. Main thread only.
 pub fn make_panel(w: &tauri::WebviewWindow) {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject};
-    let Some(panel) = AnyClass::get(c"NSPanel") else { return };
+    let Some(panel) = AnyClass::get(c"NSPanel") else {
+        return;
+    };
     let Ok(ns) = w.ns_window() else { return };
     if ns.is_null() {
         return;

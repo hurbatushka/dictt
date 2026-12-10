@@ -77,12 +77,29 @@ pub fn cancel_hotkey_capture() {
 #[tauri::command]
 pub fn hotkey_from_code(code: u32) -> Hotkey {
     log::info!("hotkey capture: window caught code {code}");
-    Hotkey { code, label: hotkey::label(code) }
+    Hotkey {
+        code,
+        label: hotkey::label(code),
+    }
 }
 
 #[tauri::command]
 pub fn get_model_info() -> asr::ModelInfo {
     asr::model_info()
+}
+
+/// Speech models: which are downloaded and which one is active.
+#[tauri::command]
+pub fn speech_models(app: AppHandle) -> Vec<asr::SpeechModel> {
+    asr::list(&app)
+}
+
+/// Downloads the model for a speech language if needed and switches to it.
+#[tauri::command]
+pub async fn prepare_language(app: AppHandle, lang: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || asr::prepare(&app, &lang))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -126,7 +143,9 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

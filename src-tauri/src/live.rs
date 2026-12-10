@@ -29,7 +29,10 @@ impl LiveSink {
 impl LiveTyper {
     pub fn start() -> Option<LiveTyper> {
         let (tx, rx) = mpsc::channel();
-        let handle = std::thread::Builder::new().name("dictt-live".into()).spawn(move || run(rx)).ok()?;
+        let handle = std::thread::Builder::new()
+            .name("dictt-live".into())
+            .spawn(move || run(rx))
+            .ok()?;
         Some(LiveTyper { tx, handle })
     }
 
@@ -40,7 +43,9 @@ impl LiveTyper {
     /// Brings the field to exactly `text` and stops.
     pub fn finish(self, text: String) -> Result<(), String> {
         let _ = self.tx.send(Msg::Finish(text));
-        self.handle.join().unwrap_or_else(|_| Err("live typer crashed".into()))
+        self.handle
+            .join()
+            .unwrap_or_else(|_| Err("live typer crashed".into()))
     }
 
     /// Erases everything typed during this dictation.
@@ -111,7 +116,8 @@ mod os {
 
     fn post(src: &CGEventSource, key: u16, text: Option<&str>) -> Result<(), String> {
         for down in [true, false] {
-            let ev = CGEvent::new_keyboard_event(src.clone(), key, down).map_err(|_| "keyboard event")?;
+            let ev = CGEvent::new_keyboard_event(src.clone(), key, down)
+                .map_err(|_| "keyboard event")?;
             ev.set_flags(CGEventFlags::empty());
             if let Some(t) = text {
                 ev.set_string(t);
@@ -153,7 +159,8 @@ mod os {
     pub fn backspace(n: usize) -> Result<(), String> {
         let mut e = enigo()?;
         for _ in 0..n {
-            e.key(Key::Backspace, Direction::Click).map_err(|e| e.to_string())?;
+            e.key(Key::Backspace, Direction::Click)
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }

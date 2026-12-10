@@ -26,7 +26,14 @@ fn ready_text(app: &AppHandle) -> String {
 fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::Wry>> {
     let status = MenuItem::with_id(app, "status", &st.status_text, false, None::<&str>)?;
     let start = MenuItem::with_id(app, "start", "Начать диктовку", true, None::<&str>)?;
-    let ai = CheckMenuItem::with_id(app, "ai", "ИИ-обработка", true, settings::current(app).ai.enabled, None::<&str>)?;
+    let ai = CheckMenuItem::with_id(
+        app,
+        "ai",
+        "ИИ-обработка",
+        true,
+        settings::current(app).ai.enabled,
+        None::<&str>,
+    )?;
     let copy = MenuItem::with_id(app, "copy", "Скопировать последнее", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Настройки…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Выйти из dictt", true, None::<&str>)?;
@@ -35,7 +42,13 @@ fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::
     let menu = Menu::new(app)?;
     menu.append_items(&[&status, &start, &ai, &copy, &sep1])?;
     if let Some(v) = &st.update {
-        menu.append(&MenuItem::with_id(app, "update", format!("Обновить до {v}"), true, None::<&str>)?)?;
+        menu.append(&MenuItem::with_id(
+            app,
+            "update",
+            format!("Обновить до {v}"),
+            true,
+            None::<&str>,
+        )?)?;
     }
     menu.append_items(&[&settings_item, &sep2, &quit])?;
     st.status = Some(status);
@@ -44,7 +57,10 @@ fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
-    let mut st = TrayState { status_text: ready_text(app), ..Default::default() };
+    let mut st = TrayState {
+        status_text: ready_text(app),
+        ..Default::default()
+    };
     let menu = build_menu(app, &mut st)?;
     *TRAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(st);
     let icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;

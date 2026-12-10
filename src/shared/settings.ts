@@ -5,7 +5,7 @@ export type Position = "bottom" | "top" | "notch" | "island" | "cursor" | "corne
 export type Look = "matrix" | "bars" | "blob" | "wave" | "edge";
 export type ColorName = "white" | "amber" | "ember" | "ice" | "iris" | "mint";
 type Background = "dark" | "glass" | "none";
-export type Language = "ru" | "uk" | "en" | "auto";
+export type Language = "ru" | "uk" | "en" | "es" | "it" | "pt" | "fa" | "km" | "uz" | "auto";
 
 export type FullscreenPosition = "same" | "notch" | "island" | "top" | "cursor" | "hidden";
 

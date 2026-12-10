@@ -46,7 +46,8 @@ impl Provider {
     }
 
     pub fn parse(s: &str) -> Result<Self, String> {
-        serde_json::from_value(Value::String(s.to_string())).map_err(|_| format!("Неизвестный провайдер: {s}"))
+        serde_json::from_value(Value::String(s.to_string()))
+            .map_err(|_| format!("Неизвестный провайдер: {s}"))
     }
 
     fn default_url(self) -> &'static str {
@@ -142,12 +143,17 @@ pub fn set_key(provider: Provider, key: &str) -> Result<(), String> {
             Err(err) => Err(format!("Связка ключей: {err}")),
         }
     } else {
-        e.set_password(key).map_err(|err| format!("Связка ключей: {err}"))
+        e.set_password(key)
+            .map_err(|err| format!("Связка ключей: {err}"))
     }
 }
 
 fn get_key(provider: Provider) -> Option<String> {
-    entry(provider).ok()?.get_password().ok().filter(|k| !k.is_empty())
+    entry(provider)
+        .ok()?
+        .get_password()
+        .ok()
+        .filter(|k| !k.is_empty())
 }
 
 pub fn has_key(provider: Provider) -> bool {
@@ -160,18 +166,28 @@ static MODELS: Mutex<Option<HashMap<&'static str, Vec<String>>>> = Mutex::new(No
 
 fn base_url(ai: &AiSettings) -> String {
     let u = ai.base_url.trim().trim_end_matches('/');
-    if u.is_empty() { ai.provider.default_url().to_string() } else { u.to_string() }
+    if u.is_empty() {
+        ai.provider.default_url().to_string()
+    } else {
+        u.to_string()
+    }
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into()
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .build()
+        .into()
 }
 
 fn require_key(p: Provider) -> Result<Option<String>, String> {
     if !p.needs_key() {
         return Ok(get_key(p));
     }
-    get_key(p).map(Some).ok_or_else(|| format!("Нет ключа для {}", p.name()))
+    get_key(p)
+        .map(Some)
+        .ok_or_else(|| format!("Нет ключа для {}", p.name()))
 }
 
 fn net_err(p: Provider, e: ureq::Error) -> String {
@@ -187,7 +203,9 @@ fn status_err(p: Provider, status: u16, body: &str) -> String {
         429 => format!("Лимит запросов {}", p.name()),
         _ => {
             let detail: String = body.chars().take(120).collect();
-            format!("Ошибка {} ({status}) {detail}", p.name()).trim().to_string()
+            format!("Ошибка {} ({status}) {detail}", p.name())
+                .trim()
+                .to_string()
         }
     }
 }
@@ -221,7 +239,11 @@ fn request(
     serde_json::from_str(&text).map_err(|_| format!("Непонятный ответ {}", p.name()))
 }
 
-fn headers<B>(mut r: ureq::RequestBuilder<B>, p: Provider, key: Option<&str>) -> ureq::RequestBuilder<B> {
+fn headers<B>(
+    mut r: ureq::RequestBuilder<B>,
+    p: Provider,
+    key: Option<&str>,
+) -> ureq::RequestBuilder<B> {
     match p {
         Provider::Anthropic => {
             if let Some(k) = key {
@@ -236,7 +258,9 @@ fn headers<B>(mut r: ureq::RequestBuilder<B>, p: Provider, key: Option<&str>) ->
         }
     }
     if p == Provider::Openrouter {
-        r = r.header("HTTP-Referer", "https://github.com/dictt").header("X-Title", "dictt");
+        r = r
+            .header("HTTP-Referer", "https://github.com/dictt")
+            .header("X-Title", "dictt");
     }
     r
 }
@@ -247,11 +271,19 @@ pub fn list_models(ai: &AiSettings) -> Result<Vec<String>, String> {
     let v = request(ai, false, "/models", None, META_TIMEOUT)?;
     let mut ids: Vec<String> = v["data"]
         .as_array()
-        .map(|a| a.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m["id"].as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     ids.sort();
     ids.dedup();
-    MODELS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(ai.provider.id(), ids.clone());
+    MODELS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(ai.provider.id(), ids.clone());
     Ok(ids)
 }
 
@@ -263,12 +295,18 @@ fn resolve_model(ai: &AiSettings) -> Result<String, String> {
     if ai.provider == Provider::Anthropic {
         return Ok("claude-haiku-5-5".into());
     }
-    let cached = MODELS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.get(ai.provider.id()).cloned());
+    let cached = MODELS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|c| c.get(ai.provider.id()).cloned());
     let list = match cached {
         Some(l) => l,
         None => list_models(ai)?,
     };
-    list.into_iter().next().ok_or_else(|| "Модель не найдена".to_string())
+    list.into_iter()
+        .next()
+        .ok_or_else(|| "Модель не найдена".to_string())
 }
 
 // ---- processing ----
@@ -328,7 +366,11 @@ fn strip_quotes(s: &str) -> String {
 
 /// Rewriting a long dictation takes longer than fixing punctuation.
 fn timeout(ai: &AiSettings) -> Duration {
-    if ai.mode == Mode::Clean { PROCESS_TIMEOUT } else { PROCESS_TIMEOUT * 3 }
+    if ai.mode == Mode::Clean {
+        PROCESS_TIMEOUT
+    } else {
+        PROCESS_TIMEOUT * 3
+    }
 }
 
 fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
@@ -341,7 +383,12 @@ fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
         let v = request(ai, true, "/messages", Some(body), timeout(ai))?;
         let text: String = v["content"]
             .as_array()
-            .map(|a| a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join(""))
+            .map(|a| {
+                a.iter()
+                    .filter_map(|b| b["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("")
+            })
             .unwrap_or_default();
         Ok(text)
     } else {
@@ -350,7 +397,10 @@ fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
             "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
         });
         let v = request(ai, true, "/chat/completions", Some(body), timeout(ai))?;
-        Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string())
+        Ok(v["choices"][0]["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string())
     }
 }
 
@@ -358,7 +408,11 @@ fn with_context(system: String, earlier: &[String]) -> String {
     if earlier.is_empty() {
         return system;
     }
-    let list = earlier.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n");
+    let list = earlier
+        .iter()
+        .map(|t| format!("- {t}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     format!(
         "{system}\n\nПредыдущие фразы этого человека, по порядку (только чтобы понять тему, термины \
 и о чём речь; не повторяй их и не включай в ответ):\n{list}"
@@ -402,7 +456,17 @@ pub fn test(s: &Settings) -> TestResult {
     let r = process_with(s, TEST_PHRASE, false);
     let ms = t.elapsed().as_millis();
     match r {
-        Ok(sample) => TestResult { ok: true, ms, sample: Some(sample), message: None },
-        Err(m) => TestResult { ok: false, ms, sample: None, message: Some(m) },
+        Ok(sample) => TestResult {
+            ok: true,
+            ms,
+            sample: Some(sample),
+            message: None,
+        },
+        Err(m) => TestResult {
+            ok: false,
+            ms,
+            sample: None,
+            message: Some(m),
+        },
     }
 }

@@ -65,7 +65,12 @@ impl Dictation {
     pub fn new(app: AppHandle) -> Arc<Self> {
         Arc::new(Self {
             app,
-            inner: Mutex::new(Inner { state: DState::Idle, active: None, last_text: None, generation: 0 }),
+            inner: Mutex::new(Inner {
+                state: DState::Idle,
+                active: None,
+                last_text: None,
+                generation: 0,
+            }),
         })
     }
 
@@ -74,7 +79,10 @@ impl Dictation {
     }
 
     pub fn is_idle(&self) -> bool {
-        matches!(self.lock().state, DState::Idle | DState::Done | DState::Error | DState::Cancelled)
+        matches!(
+            self.lock().state,
+            DState::Idle | DState::Done | DState::Error | DState::Cancelled
+        )
     }
 
     pub fn last_text(&self) -> Option<String> {
@@ -83,7 +91,13 @@ impl Dictation {
 
     fn set_state(&self, g: &mut Inner, st: DState, message: Option<&str>) {
         g.state = st;
-        let _ = self.app.emit("dictation://state", StatePayload { state: st.as_str(), message: message.map(String::from) });
+        let _ = self.app.emit(
+            "dictation://state",
+            StatePayload {
+                state: st.as_str(),
+                message: message.map(String::from),
+            },
+        );
         hotkey::set_active(st == DState::Listening);
         let text = match st {
             DState::Listening => Some("Слушаю…"),
@@ -106,7 +120,9 @@ impl Dictation {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(ms));
             let mut g = me.lock();
-            if g.generation == generation && matches!(g.state, DState::Done | DState::Error | DState::Cancelled) {
+            if g.generation == generation
+                && matches!(g.state, DState::Done | DState::Error | DState::Cancelled)
+            {
                 me.set_state(&mut g, DState::Idle, None);
                 drop(g);
                 std::thread::sleep(Duration::from_millis(300));
@@ -133,13 +149,21 @@ impl Dictation {
             return;
         }
         let s = settings::current(&self.app);
-        let live = if s.live_typing && permissions::accessibility(false) { LiveTyper::start() } else { None };
+        let live = if s.live_typing && permissions::accessibility(false) {
+            LiveTyper::start()
+        } else {
+            None
+        };
         let live_sink = live.as_ref().map(|l| l.sink());
         let dict = s.dictionary.clone();
         let app = self.app.clone();
         let Some(asr) = AsrSession::start(&s.language, move |text| {
             if let Some(sink) = &live_sink {
-                sink.set(insert::apply_dictionary(text.trim(), &dict).trim().to_string());
+                sink.set(
+                    insert::apply_dictionary(text.trim(), &dict)
+                        .trim()
+                        .to_string(),
+                );
             }
             let _ = app.emit("dictation://partial", serde_json::json!({ "text": text }));
         }) else {
@@ -216,7 +240,9 @@ impl Dictation {
     fn complete(self: &Arc<Self>, raw: String, live: Option<LiveTyper>, generation: u64) {
         let s = settings::current(&self.app);
         log::info!("recognized {} chars", raw.trim().chars().count());
-        let mut text = insert::apply_dictionary(raw.trim(), &s.dictionary).trim().to_string();
+        let mut text = insert::apply_dictionary(raw.trim(), &s.dictionary)
+            .trim()
+            .to_string();
         // AI post-processing runs without the lock; any failure falls back to the raw text
         if s.ai.enabled && !text.is_empty() {
             match ai::process(&s, &text) {
@@ -252,7 +278,9 @@ impl Dictation {
         }
         match result {
             Ok(()) => {
-                let _ = self.app.emit("dictation://inserted", serde_json::json!({ "text": text }));
+                let _ = self
+                    .app
+                    .emit("dictation://inserted", serde_json::json!({ "text": text }));
                 self.set_state(&mut g, DState::Done, None);
                 self.schedule_hide(generation, 300);
                 // history has its own locks: never touch it while holding the dictation lock

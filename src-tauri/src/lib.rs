@@ -7,9 +7,9 @@ mod fullscreen;
 mod history;
 mod hotkey;
 mod hud;
-mod logging;
 mod insert;
 mod live;
+mod logging;
 mod permissions;
 mod settings;
 mod tray;
@@ -26,7 +26,9 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         // launching dictt again (Finder, Start menu) just brings up the settings window
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_settings(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_settings(app)
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(
@@ -40,6 +42,8 @@ pub fn run() {
             commands::cancel_hotkey_capture,
             commands::hotkey_from_code,
             commands::get_model_info,
+            commands::speech_models,
+            commands::prepare_language,
             commands::permissions_status,
             commands::open_permission_settings,
             commands::open_logs,
@@ -61,10 +65,11 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if window.label() == "settings"
-                && let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
+                && let WindowEvent::CloseRequested { api, .. } = event
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .setup(|app| {
             let handle = app.handle().clone();
@@ -87,7 +92,7 @@ pub fn run() {
 
             hud::init(&handle);
             tray::init(&handle)?;
-            asr::load_async(&handle);
+            asr::load_async(&handle, s.language.clone());
             hotkey::start(&s, move |action| {
                 // hotkey threads only: dictation methods must stay off the main thread
                 match action {
@@ -122,7 +127,9 @@ pub fn run() {
 
 #[cfg(target_os = "macos")]
 fn prompt_accessibility_once(app: &tauri::AppHandle) {
-    let Ok(dir) = app.path().app_config_dir() else { return };
+    let Ok(dir) = app.path().app_config_dir() else {
+        return;
+    };
     let marker = dir.join(".accessibility-prompted");
     if marker.exists() || permissions::accessibility(false) {
         return;
@@ -131,4 +138,3 @@ fn prompt_accessibility_once(app: &tauri::AppHandle) {
     let _ = std::fs::write(&marker, b"1");
     permissions::accessibility(true);
 }
-

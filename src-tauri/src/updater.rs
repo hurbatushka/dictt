@@ -1,8 +1,8 @@
 //! Updates: check, background polling, download + install + restart.
 use crate::{dictation, settings, tray};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -25,22 +25,40 @@ pub struct CheckResult {
 }
 
 fn configured(app: &AppHandle) -> bool {
-    let Some(cfg) = app.config().plugins.0.get("updater") else { return false };
-    let key = cfg.get("pubkey").and_then(|v| v.as_str()).unwrap_or("REPLACE_ME");
-    let endpoints = cfg.get("endpoints").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let Some(cfg) = app.config().plugins.0.get("updater") else {
+        return false;
+    };
+    let key = cfg
+        .get("pubkey")
+        .and_then(|v| v.as_str())
+        .unwrap_or("REPLACE_ME");
+    let endpoints = cfg
+        .get("endpoints")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
     !key.is_empty()
         && !key.contains("REPLACE_ME")
         && !endpoints.is_empty()
-        && endpoints.iter().all(|e| e.as_str().is_some_and(|s| !s.contains("OWNER")))
+        && endpoints
+            .iter()
+            .all(|e| e.as_str().is_some_and(|s| !s.contains("OWNER")))
 }
 
 fn error(message: impl ToString) -> CheckResult {
-    CheckResult { status: "error", message: Some(message.to_string()), ..Default::default() }
+    CheckResult {
+        status: "error",
+        message: Some(message.to_string()),
+        ..Default::default()
+    }
 }
 
 pub async fn check(app: &AppHandle) -> CheckResult {
     if !configured(app) {
-        return CheckResult { status: "notConfigured", ..Default::default() };
+        return CheckResult {
+            status: "notConfigured",
+            ..Default::default()
+        };
     }
     let updater = match app.updater() {
         Ok(u) => u,
@@ -58,7 +76,10 @@ pub async fn check(app: &AppHandle) -> CheckResult {
             *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(update);
             res
         }
-        Ok(None) => CheckResult { status: "upToDate", ..Default::default() },
+        Ok(None) => CheckResult {
+            status: "upToDate",
+            ..Default::default()
+        },
         Err(e) => error(e),
     }
 }
@@ -82,18 +103,20 @@ pub async fn check_and_announce(app: &AppHandle) -> CheckResult {
 
 pub fn spawn_background(app: &AppHandle) {
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("dictt-updates".into()).spawn(move || {
-        std::thread::sleep(Duration::from_secs(30));
-        loop {
-            if settings::current(&app).auto_update {
-                let res = tauri::async_runtime::block_on(check_and_announce(&app));
-                if res.status == "error" {
-                    log::warn!("update check failed: {:?}", res.message);
+    let _ = std::thread::Builder::new()
+        .name("dictt-updates".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_secs(30));
+            loop {
+                if settings::current(&app).auto_update {
+                    let res = tauri::async_runtime::block_on(check_and_announce(&app));
+                    if res.status == "error" {
+                        log::warn!("update check failed: {:?}", res.message);
+                    }
                 }
+                std::thread::sleep(Duration::from_secs(6 * 3600));
             }
-            std::thread::sleep(Duration::from_secs(6 * 3600));
-        }
-    });
+        });
 }
 
 pub fn install_in_background(app: &AppHandle) {
@@ -124,7 +147,11 @@ async fn do_install(app: &AppHandle) -> Result<(), String> {
         Some(u) => u,
         None => {
             let _ = check(app).await;
-            PENDING.lock().unwrap_or_else(|e| e.into_inner()).take().ok_or("Обновление не найдено")?
+            PENDING
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+                .ok_or("Обновление не найдено")?
         }
     };
     // never download in the middle of a dictation
@@ -140,7 +167,10 @@ async fn do_install(app: &AppHandle) -> Result<(), String> {
         .download_and_install(
             move |chunk, total| {
                 downloaded += chunk as u64;
-                let _ = progress_app.emit("update://progress", serde_json::json!({ "downloaded": downloaded, "total": total }));
+                let _ = progress_app.emit(
+                    "update://progress",
+                    serde_json::json!({ "downloaded": downloaded, "total": total }),
+                );
             },
             || {},
         )

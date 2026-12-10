@@ -23,7 +23,9 @@ pub fn status() -> PermissionsStatus {
 pub fn open_settings(kind: &str) {
     #[cfg(target_os = "macos")]
     let url = match kind {
-        "microphone" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+        "microphone" => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        }
         "input" => "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent",
         _ => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
     };
@@ -40,7 +42,9 @@ pub fn open_settings(kind: &str) {
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
 }
 
 /// Whether text may be pasted into other apps (Accessibility on macOS). `prompt` shows the system dialog.
@@ -55,7 +59,11 @@ pub fn accessibility(prompt: bool) -> bool {
         fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
     }
     let key = CFString::new("AXTrustedCheckOptionPrompt");
-    let val = if prompt { CFBoolean::true_value() } else { CFBoolean::false_value() };
+    let val = if prompt {
+        CFBoolean::true_value()
+    } else {
+        CFBoolean::false_value()
+    };
     let dict = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), val.as_CFType())]);
     unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
 }
@@ -72,7 +80,9 @@ fn microphone() -> &'static str {
     use objc2_foundation::NSString;
     #[link(name = "AVFoundation", kind = "framework")]
     unsafe extern "C" {}
-    let Some(cls) = AnyClass::get(c"AVCaptureDevice") else { return "unknown" };
+    let Some(cls) = AnyClass::get(c"AVCaptureDevice") else {
+        return "unknown";
+    };
     let media = NSString::from_str("soun");
     let status: isize = unsafe { msg_send![cls, authorizationStatusForMediaType: &*media] };
     match status {

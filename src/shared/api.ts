@@ -28,6 +28,14 @@ export type AiTestResult = { ok: boolean; ms: number; sample?: string; message?:
 
 export type HistoryEntry = { id: number; at: number; text: string };
 
+export type SpeechModel = {
+  name: string;
+  langs: string[];
+  sizeMb: number;
+  downloaded: boolean;
+  active: boolean;
+};
+
 type Commands = {
   get_history: { args: undefined; ret: HistoryEntry[] };
   delete_history_item: { args: { id: number }; ret: undefined };
@@ -39,6 +47,8 @@ type Commands = {
   test_ai: { args: undefined; ret: AiTestResult };
   clear_ai_context: { args: undefined; ret: undefined };
   get_settings: { args: undefined; ret: Settings };
+  speech_models: { args: undefined; ret: SpeechModel[] };
+  prepare_language: { args: { lang: string }; ret: undefined };
   set_settings: { args: { settings: Settings }; ret: Settings };
   capture_hotkey: { args: undefined; ret: Hotkey };
   cancel_hotkey_capture: { args: undefined; ret: undefined };
@@ -65,6 +75,7 @@ export type Events = {
   "update://available": { version?: string; notes?: string };
   "update://progress": { downloaded: number; total: number | null };
   "update://error": { message: string };
+  "models://progress": { name: string; done: number; total: number };
 };
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -91,6 +102,19 @@ function sampleHistory(): HistoryEntry[] {
   ];
 }
 let historyMemory: HistoryEntry[] = sampleHistory();
+const modelsMemory: SpeechModel[] = [
+  { name: "en-ru-uk", langs: ["ru", "uk", "en"], sizeMb: 31.9, downloaded: true, active: true },
+  {
+    name: "en-es-it-pt",
+    langs: ["es", "it", "pt", "en"],
+    sizeMb: 30.7,
+    downloaded: false,
+    active: false,
+  },
+  { name: "en-fa", langs: ["fa", "en"], sizeMb: 28.7, downloaded: false, active: false },
+  { name: "en-km", langs: ["km", "en"], sizeMb: 28.7, downloaded: false, active: false },
+  { name: "uz", langs: ["uz", "en"], sizeMb: 32.6, downloaded: false, active: false },
+];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -108,6 +132,19 @@ const fallbacks: {
     await navigator.clipboard?.writeText(a?.text ?? "").catch(() => {});
   },
   get_settings: async () => memory,
+  speech_models: async () => modelsMemory,
+  prepare_language: async ({ lang }) => {
+    const m = modelsMemory.find((x) => x.langs.includes(lang)) ?? modelsMemory[0];
+    if (!m.downloaded) {
+      const total = m.sizeMb * 1_048_576;
+      for (let i = 1; i <= 20; i++) {
+        await sleep(90);
+        emitLocal("models://progress", { name: m.name, done: (total * i) / 20, total });
+      }
+      m.downloaded = true;
+    }
+    for (const x of modelsMemory) x.active = x === m;
+  },
   set_settings: async (a) => {
     memory = a?.settings ?? memory;
     emitLocal("settings://changed", memory);
@@ -166,6 +203,8 @@ export async function getAppVersion(): Promise<string> {
 
 export const api = {
   getSettings: () => invoke("get_settings"),
+  speechModels: () => invoke("speech_models"),
+  prepareLanguage: (lang: string) => invoke("prepare_language", { lang }),
   setSettings: (settings: Settings) => invoke("set_settings", { settings }),
   captureHotkey: () => invoke("capture_hotkey"),
   clearAiContext: () => invoke("clear_ai_context"),

@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::input_monitoring as macos_input_monitoring;
-#[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(target_os = "macos")]
+pub use macos::input_monitoring as macos_input_monitoring;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(target_os = "windows")]
@@ -87,11 +87,13 @@ pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) 
         // The OS callback must return at once (Windows drops a slow low-level hook,
         // macOS disables a slow tap), so key handling runs on its own thread.
         let (tx, rx) = mpsc::channel::<(u32, bool)>();
-        let _ = std::thread::Builder::new().name("dictt-hotkey-hub".into()).spawn(move || {
-            for (code, down) in rx {
-                hub.key_event(code, down);
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("dictt-hotkey-hub".into())
+            .spawn(move || {
+                for (code, down) in rx {
+                    hub.key_event(code, down);
+                }
+            });
         platform::spawn(move |code, down| {
             let _ = tx.send((code, down));
         });
@@ -103,27 +105,29 @@ pub fn configure(s: &Settings) {
         log::info!("hotkey set to code {} ({})", s.hotkey.code, s.hotkey.label);
     }
     if let Some(h) = HUB.get()
-        && let Ok(mut st) = h.st.lock() {
-            st.code = s.hotkey.code;
-            st.mode = s.mode;
-            st.double_tap = Duration::from_millis(s.double_tap_ms as u64);
-            st.esc_cancels = s.esc_cancels;
-            st.down = false;
-            st.last_tap = None;
-        }
+        && let Ok(mut st) = h.st.lock()
+    {
+        st.code = s.hotkey.code;
+        st.mode = s.mode;
+        st.double_tap = Duration::from_millis(s.double_tap_ms as u64);
+        st.esc_cancels = s.esc_cancels;
+        st.down = false;
+        st.last_tap = None;
+    }
 }
 
 /// Keeps the state machine in sync with the dictation state (true while listening).
 pub fn set_active(active: bool) {
     if let Some(h) = HUB.get()
-        && let Ok(mut st) = h.st.lock() {
-            if active && !st.active {
-                st.kind = Kind::Tap;
-            } else if !active {
-                st.kind = Kind::None;
-            }
-            st.active = active;
+        && let Ok(mut st) = h.st.lock()
+    {
+        if active && !st.active {
+            st.kind = Kind::Tap;
+        } else if !active {
+            st.kind = Kind::None;
         }
+        st.active = active;
+    }
 }
 
 /// Waits for the next pressed key (also lone modifiers), 10 s timeout.
@@ -132,7 +136,9 @@ pub fn capture(timeout: Duration) -> Result<Hotkey, String> {
     let (tx, rx) = mpsc::channel();
     hub.st.lock().map_err(|e| e.to_string())?.capture = Some(tx);
     log::info!("hotkey capture: waiting for a key");
-    let r = rx.recv_timeout(timeout).map_err(|_| "Время вышло".to_string());
+    let r = rx
+        .recv_timeout(timeout)
+        .map_err(|_| "Время вышло".to_string());
     if let Ok(mut st) = hub.st.lock() {
         st.capture = None;
     }
@@ -162,7 +168,10 @@ impl Hub {
             let Ok(mut st) = self.st.lock() else { return };
             if down {
                 if let Some(tx) = st.capture.take() {
-                    let _ = tx.send(Hotkey { code, label: label(code) });
+                    let _ = tx.send(Hotkey {
+                        code,
+                        label: label(code),
+                    });
                     return;
                 }
             } else if st.capture.is_some() {
@@ -173,7 +182,12 @@ impl Hub {
             } else if code != st.code {
                 None
             } else if down {
-                if st.down { None } else { st.down = true; self.on_down(&mut st) }
+                if st.down {
+                    None
+                } else {
+                    st.down = true;
+                    self.on_down(&mut st)
+                }
             } else if st.down {
                 st.down = false;
                 Self::on_up(&mut st)
@@ -210,7 +224,9 @@ impl Hub {
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(HOLD_MS));
                     let a = match hub.st.lock() {
-                        Ok(mut st) if st.down && st.generation == generation && !st.active => Self::begin(&mut st, Kind::Hold),
+                        Ok(mut st) if st.down && st.generation == generation && !st.active => {
+                            Self::begin(&mut st, Kind::Hold)
+                        }
                         _ => None,
                     };
                     if let Some(a) = a {
@@ -230,7 +246,11 @@ impl Hub {
         let short = st.down_at.elapsed() < Duration::from_millis(HOLD_MS);
         if st.active && st.kind == Kind::Hold {
             // in plain hold mode a press shorter than 200 ms does not count
-            return Some(if short && st.mode == Mode::Hold { Action::Cancel } else { Action::Stop });
+            return Some(if short && st.mode == Mode::Hold {
+                Action::Cancel
+            } else {
+                Action::Stop
+            });
         }
         let tap_like = st.mode == Mode::Tap || (st.mode == Mode::Both && short);
         if !tap_like || st.active {

@@ -47,7 +47,9 @@ pub fn apply_dictionary(text: &str, dict: &[DictEntry]) -> String {
 }
 
 pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())).map_err(|e| e.to_string())
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(text.to_string()))
+        .map_err(|e| e.to_string())
 }
 
 /// Puts `text` on the clipboard, presses the paste shortcut, restores the old clipboard after 400 ms.
@@ -73,9 +75,11 @@ fn press_paste() -> Result<(), String> {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     const KEY_V: u16 = 9;
-    let src = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| "event source")?;
+    let src =
+        CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| "event source")?;
     for down in [true, false] {
-        let ev = CGEvent::new_keyboard_event(src.clone(), KEY_V, down).map_err(|_| "keyboard event")?;
+        let ev =
+            CGEvent::new_keyboard_event(src.clone(), KEY_V, down).map_err(|_| "keyboard event")?;
         ev.set_flags(CGEventFlags::CGEventFlagCommand);
         ev.post(CGEventTapLocation::HID);
     }
@@ -86,8 +90,11 @@ fn press_paste() -> Result<(), String> {
 fn press_paste() -> Result<(), String> {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
     let mut e = Enigo::new(&Settings::default()).map_err(|e| e.to_string())?;
-    e.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
-    let r = e.key(Key::Other(0x56), Direction::Click).map_err(|e| e.to_string());
+    e.key(Key::Control, Direction::Press)
+        .map_err(|e| e.to_string())?;
+    let r = e
+        .key(Key::Other(0x56), Direction::Click)
+        .map_err(|e| e.to_string());
     let _ = e.key(Key::Control, Direction::Release);
     r
 }
@@ -103,8 +110,15 @@ mod tests {
 
     #[test]
     fn dictionary_whole_words() {
-        let d = vec![DictEntry { from: "джипити".into(), to: "GPT".into(), learned: false }];
-        assert_eq!(apply_dictionary("Привет, Джипити работает", &d), "Привет, GPT работает");
+        let d = vec![DictEntry {
+            from: "джипити".into(),
+            to: "GPT".into(),
+            learned: false,
+        }];
+        assert_eq!(
+            apply_dictionary("Привет, Джипити работает", &d),
+            "Привет, GPT работает"
+        );
         assert_eq!(apply_dictionary("джипитишка", &d), "джипитишка");
     }
 }
