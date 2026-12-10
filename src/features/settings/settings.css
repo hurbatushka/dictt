@@ -20,43 +20,24 @@
 }
 .brand__mark {
   --lv: 0;
-  position: relative;
   display: grid;
+  background: none;
+  border-radius: 0;
   flex: none;
   place-items: center;
   width: 34px;
   height: 34px;
-  overflow: hidden;
-  border-radius: 10px;
-  background: linear-gradient(160deg, #ffd56b 0%, var(--art-accent) 55%, #f2a516 100%);
-  color: var(--art-accent-ink);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    0 0 0 1px rgba(0, 0, 0, 0.25),
-    0 0 calc(4px + var(--lv) * 22px) calc(var(--lv) * 4px)
-    rgba(255, 196, 61, calc(0.15 + var(--lv) * 0.55));
-  transform: scale(calc(1 + var(--lv) * 0.08));
+  color: var(--art-fg);
+  /* в покое просто знак цвета текста, во время диктовки мягко светится в такт голосу */
+  filter: drop-shadow(0 0 calc(var(--lv) * 10px) rgb(255 196 61 / calc(var(--lv) * 0.9)));
+  transform: scale(calc(1 + var(--lv) * 0.1));
   transition:
-    box-shadow 120ms linear,
-    transform 120ms linear;
+    filter 120ms linear,
+    transform 120ms linear,
+    color 200ms;
 }
-/* блик, пробегающий по значку раз в несколько секунд */
-.brand__mark::after {
-  content: "";
-  position: absolute;
-  inset: -40%;
-  background: linear-gradient(
-    105deg,
-    transparent 40%,
-    rgba(255, 255, 255, 0.55) 50%,
-    transparent 60%
-  );
-  translate: -70% 0;
-  animation: brand-sheen 6s ease-in-out 1.2s infinite;
-  pointer-events: none;
-}
-.brand[data-live="true"] .brand__mark::after {
-  animation-duration: 1.6s;
+.brand[data-live="true"] .brand__mark {
+  color: color-mix(in srgb, var(--art-fg) calc(100% - var(--lv) * 100%), var(--art-accent));
 }
 .brand__word {
   font-family: var(--font-display);
@@ -65,20 +46,6 @@
   letter-spacing: -0.03em;
   line-height: 1;
   color: var(--art-fg);
-}
-@keyframes brand-sheen {
-  0%,
-  70% {
-    translate: -70% 0;
-  }
-  100% {
-    translate: 70% 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .brand__mark::after {
-    animation: none;
-  }
 }
 .dot-new {
   width: 8px;
@@ -128,7 +95,7 @@
   border-bottom-width: 3px;
   border-radius: var(--art-radius-md);
   background: linear-gradient(180deg, var(--art-bg-raised-2) 0%, var(--art-bg-raised) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: var(--art-shadow-sheen);
   color: var(--art-fg);
   font: inherit;
   font-weight: 600;

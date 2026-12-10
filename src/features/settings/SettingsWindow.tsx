@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { useApplyTheme } from "../../app/theme";
 import {
   IconClock,
   IconInfo,
@@ -31,6 +32,7 @@ export function SettingsWindow() {
   const { settings, update } = useSettings();
   const updater = useUpdater();
   const history = useHistory();
+  useApplyTheme();
   const [active, setActive] = useState<Id>("general");
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const toggleCollapsed = (v: boolean) => {

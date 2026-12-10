@@ -1,3 +1,4 @@
+import { type Theme, useTheme } from "../../../app/theme";
 import { Slider, Switch, Tabs } from "../../../shared/ds";
 import type { Language, Mode } from "../../../shared/settings";
 import { isMac } from "../indicator/FullscreenField";
@@ -11,6 +12,12 @@ const MODES = [
   { value: "tap", label: "Двойной тап" },
   { value: "both", label: "Оба способа" },
 ] as const;
+
+const THEMES: { value: Theme; label: string }[] = [
+  { value: "system", label: "Как в системе" },
+  { value: "light", label: "Светлая" },
+  { value: "dark", label: "Тёмная" },
+];
 
 const LANGS: { value: Language; label: string }[] = [
   { value: "ru", label: "Русский" },
@@ -26,6 +33,7 @@ const HINTS: Record<Mode, string> = {
 };
 
 export function GeneralSection({ settings: s, update }: SectionProps) {
+  const { theme, setTheme } = useTheme();
   const toggle = (
     label: string,
     key: "launchAtLogin" | "escCancels" | "sounds" | "restoreClipboard" | "showInDock",
@@ -88,6 +96,15 @@ export function GeneralSection({ settings: s, update }: SectionProps) {
           ),
         ]}
       />
+      <FieldBlock label="Оформление">
+        <Tabs
+          variant="segmented"
+          items={THEMES}
+          value={theme}
+          onValueChange={setTheme}
+          aria-label="Оформление"
+        />
+      </FieldBlock>
       <FieldBlock label="Язык речи">
         <Tabs
           variant="segmented"

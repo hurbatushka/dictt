@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Logo } from "../../shared/Logo";
 import { useDictation } from "../hud/useDictation";
 
-/** Шапка сайдбара: живой логотип. В покое по значку бежит блик, во время диктовки он светится в такт голосу. */
+/** Шапка сайдбара: знак цвета текста (белый в тёмной теме, чёрный в светлой), во время диктовки светится в такт голосу. */
 export function Brand({ collapsed }: { collapsed: boolean }) {
   const { state, level } = useDictation();
   const [lv, setLv] = useState(0);
@@ -27,7 +27,7 @@ export function Brand({ collapsed }: { collapsed: boolean }) {
         className="brand__mark art-workspace__logo"
         style={{ "--lv": Math.min(1, lv * 1.6) } as CSSProperties}
       >
-        <Logo width={20} />
+        <Logo width={30} />
       </span>
       {!collapsed && <span className="brand__word">dictt</span>}
     </div>

@@ -1,0 +1,60 @@
+/* Светлая тема: Direcby даёт только тёмные значения, перекрываем токены. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --art-gray-950: #e4e5ea;
+  --art-gray-900: #eeeff2;
+  --art-gray-850: #f3f4f6;
+  --art-gray-800: #ffffff;
+  --art-gray-750: #f6f6f8;
+  --art-gray-700: #ececef;
+  --art-gray-600: #d5d7dc;
+  --art-gray-500: #b4b8bf;
+  --art-gray-400: #8b9098;
+  --art-bg: #f2f2f5;
+  --art-bg-raised: #ffffff;
+  --art-bg-raised-2: #f6f6f8;
+  --art-bg-raised-3: #ececef;
+  --art-bg-sunken: #e8e9ed;
+  --art-bg-glass: rgb(255 255 255 / 0.8);
+  --art-white-1: rgb(0 0 0 / 0.01);
+  --art-white-4: rgb(0 0 0 / 0.03);
+  --art-white-5: rgb(0 0 0 / 0.05);
+  --art-white-8: rgb(0 0 0 / 0.06);
+  --art-white-10: rgb(0 0 0 / 0.08);
+  --art-white-14: rgb(0 0 0 / 0.11);
+  --art-white-20: rgb(0 0 0 / 0.16);
+  --art-white-30: rgb(0 0 0 / 0.26);
+  --art-white-50: rgb(0 0 0 / 0.45);
+  --art-white-60: rgb(0 0 0 / 0.6);
+  --art-black-15: rgb(0 0 0 / 0.06);
+  --art-black-30: rgb(0 0 0 / 0.1);
+  --art-black-50: rgb(0 0 0 / 0.18);
+  --art-fg: #15161a;
+  --art-fg-2: rgb(0 0 0 / 0.62);
+  --art-fg-3: rgb(0 0 0 / 0.48);
+  --art-fg-disabled: #a9adb4;
+  --art-fg-inverse: #f7f7f8;
+  --art-border-subtle: rgb(0 0 0 / 0.06);
+  --art-border: rgb(0 0 0 / 0.1);
+  --art-border-strong: rgb(0 0 0 / 0.18);
+  --art-fill: rgb(0 0 0 / 0.04);
+  --art-fill-hover: rgb(0 0 0 / 0.07);
+  --art-fill-active: rgb(0 0 0 / 0.1);
+  --art-fill-quiet: rgb(0 0 0 / 0.025);
+  --art-accent-edge: #d99a00;
+  --art-shadow-sheen: inset 0 1px 0 0 rgb(255 255 255 / 0.8);
+  --art-shadow-overlay:
+    0 0 0 1px rgb(0 0 0 / 0.06), 0 16px 48px -12px rgb(0 0 0 / 0.18),
+    0 4px 12px -4px rgb(0 0 0 / 0.1);
+}
+/* сайдбар белый на сером фоне, с лёгкой тенью */
+:root[data-theme="light"] .art-sidebar {
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.05),
+    0 8px 24px -12px rgb(0 0 0 / 0.12);
+}
+:root[data-theme="light"] .art-switch__thumb {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
