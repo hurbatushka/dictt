@@ -70,7 +70,7 @@ jobs:
           includeUpdaterJson: true
           args: --target ${{ matrix.target }}
 
-  # Second Windows installer with the WebView2 runtime inside (~160 MB): installs without internet,
+  # Second Windows installer with the WebView2 runtime inside (~320 MB): installs without internet,
   # for PCs without WebView2 where its download is blocked (firewall, VPN, offline).
   windows-offline:
     needs: build

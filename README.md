@@ -25,7 +25,7 @@
 | Mac с Apple M1–M4 | `dictt_*_aarch64.dmg` |
 | Mac с Intel | `dictt_*_x64.dmg` |
 | Windows 10/11 | `dictt_*_x64-setup.exe` |
-| Windows без интернета или без WebView2 | `dictt_*_x64-offline-setup.exe` (~160 МБ) |
+| Windows без интернета или без WebView2 | `dictt_*_x64-offline-setup.exe` (~320 МБ) |
 
 dictt пока не подписан у Apple и Microsoft, поэтому при первом запуске система предупредит.
 
