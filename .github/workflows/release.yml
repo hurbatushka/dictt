@@ -43,20 +43,48 @@ jobs:
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
 
-      # macOS: sign with a stable self-signed certificate when it is configured, so system
-      # permissions (Accessibility, Input Monitoring, microphone) survive updates.
-      # Without the secrets the app is signed ad-hoc (permissions reset on every update).
+      # macOS signing, best available: Apple Developer ID (+ notarization), else the stable
+      # self-signed dictt certificate (permissions survive updates), else ad-hoc.
       - name: Signing certificate
         if: runner.os == 'macOS'
         shell: bash
         env:
+          DEVID_CERT: ${{ secrets.DEVELOPER_ID_CERTIFICATE }}
+          DEVID_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
           CERT: ${{ secrets.APPLE_CERTIFICATE }}
           CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
-          if [ -n "$CERT" ] && [ -n "$CERT_PASSWORD" ]; then
-            # tauri only picks identities the system trusts; trust our self-signed certificate
-            sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain src-tauri/dictt-codesign.pem
-            { echo "APPLE_CERTIFICATE=$CERT"; echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"; echo "APPLE_SIGNING_IDENTITY=dictt Code Signing"; } >> "$GITHUB_ENV"
+          if [ -n "$DEVID_CERT" ] && [ -n "$DEVID_PASSWORD" ]; then
+            # Apple Developer ID: tauri imports it, signs and (with the Apple ID secrets) notarizes,
+            # so macOS opens dictt without warnings.
+            {
+              echo "APPLE_CERTIFICATE=$DEVID_CERT"
+              echo "APPLE_CERTIFICATE_PASSWORD=$DEVID_PASSWORD"
+            } >> "$GITHUB_ENV"
+            if [ -n "$NOTARY_ID" ] && [ -n "$NOTARY_PASSWORD" ] && [ -n "$NOTARY_TEAM" ]; then
+              { echo "APPLE_ID=$NOTARY_ID"; echo "APPLE_PASSWORD=$NOTARY_PASSWORD"; echo "APPLE_TEAM_ID=$NOTARY_TEAM"; } >> "$GITHUB_ENV"
+              echo "signing with Developer ID and notarizing"
+            else
+              echo "::warning::APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID are not set: signed, not notarized"
+            fi
+          elif [ -n "$CERT" ] && [ -n "$CERT_PASSWORD" ]; then
+            # tauri's own APPLE_CERTIFICATE import only accepts Apple-issued certificates,
+            # so import the self-signed one here and pass just the identity name.
+            KC="$RUNNER_TEMP/dictt-sign.keychain-db"
+            KC_PASS=$(openssl rand -hex 16)
+            echo "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$KC_PASS" "$KC"
+            security set-keychain-settings -t 3600 -u "$KC"
+            security unlock-keychain -p "$KC_PASS" "$KC"
+            security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" >/dev/null
+            security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+            rm "$RUNNER_TEMP/cert.p12"
+            security find-identity -p codesigning "$KC"
+            echo "APPLE_SIGNING_IDENTITY=dictt Code Signing" >> "$GITHUB_ENV"
             echo "signing with the dictt certificate"
           else
             echo "::warning::APPLE_CERTIFICATE is not set: ad-hoc signature"

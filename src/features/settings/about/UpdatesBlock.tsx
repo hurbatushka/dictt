@@ -3,6 +3,7 @@ import { getAppVersion } from "../../../shared/api";
 import { Badge, Button, IconInfo, Notice, Progress, Switch, Text } from "../../../shared/ds";
 import { RowGroup } from "../RowGroup";
 import type { SectionProps } from "../Section";
+import { Markdown } from "./Markdown";
 import type { Updater } from "./useUpdater";
 
 function Status({ u }: { u: Updater }) {
@@ -22,9 +23,7 @@ function Status({ u }: { u: Updater }) {
       </div>
       {info.notes && (
         <div className="card upd__notes">
-          <Text size="xs" tone={2}>
-            {info.notes}
-          </Text>
+          <Markdown text={info.notes} />
         </div>
       )}
     </div>

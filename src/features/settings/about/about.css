@@ -15,6 +15,32 @@
   align-items: center;
   gap: var(--art-space-2);
 }
-.upd__notes {
-  white-space: pre-wrap;
+.md {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.md p,
+.md ul {
+  margin: 0;
+}
+.md__h {
+  font-weight: 600;
+  color: var(--art-fg-1, inherit);
+}
+.md__list {
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.md strong {
+  font-weight: 600;
+}
+.md code {
+  font-family: var(--art-font-mono, ui-monospace, monospace);
+  font-size: 0.95em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--art-bg-3, rgba(255, 255, 255, 0.06));
 }
