@@ -39,6 +39,7 @@ export function HotkeyField({
   const [waiting, setWaiting] = useState(false);
   const [missed, setMissed] = useState(false);
   const done = useRef(true);
+  const session = useRef(0);
 
   const finish = (h: Hotkey | null) => {
     if (done.current) return;
@@ -49,10 +50,18 @@ export function HotkeyField({
   };
 
   const capture = () => {
+    const id = ++session.current;
     done.current = false;
     setMissed(false);
     setWaiting(true);
-    api.captureHotkey().then(finish, () => finish(null));
+    api.captureHotkey().then(
+      (h) => {
+        if (session.current === id) finish(h);
+      },
+      () => {
+        if (session.current === id) finish(null);
+      },
+    );
   };
 
   // Windows: the settings window also listens, in case the system hook misses the key.
@@ -63,8 +72,10 @@ export function HotkeyField({
     if (!waiting || isMac) return;
     keys.current = [];
     let ctrlAt = -1;
+    let claimed = false;
     const onDown = (e: KeyboardEvent) => {
       e.preventDefault();
+      if (claimed) return;
       const vk = windowsVk(e.code);
       if (vk === undefined || keys.current.includes(vk)) return;
       if (vk === 0xa2) ctrlAt = e.timeStamp;
@@ -75,11 +86,22 @@ export function HotkeyField({
     };
     const onUp = (e: KeyboardEvent) => {
       e.preventDefault();
-      if (done.current || keys.current.length === 0) return;
+      if (done.current || claimed || keys.current.length === 0) return;
+      claimed = true;
       const all = keys.current;
       keys.current = [];
-      api.cancelHotkeyCapture();
-      api.hotkeyFromCode(all[all.length - 1], all.slice(0, -1)).then(finish, () => finish(null));
+      // Claim this capture before cancelling the hook: cancellation rejects its
+      // pending promise and used to win the race with hotkeyFromCode.
+      const id = ++session.current;
+      void api.cancelHotkeyCapture().catch(() => {});
+      api.hotkeyFromCode(all[all.length - 1], all.slice(0, -1)).then(
+        (h) => {
+          if (session.current === id) finish(h);
+        },
+        () => {
+          if (session.current === id) finish(null);
+        },
+      );
     };
     window.addEventListener("keydown", onDown, true);
     window.addEventListener("keyup", onUp, true);

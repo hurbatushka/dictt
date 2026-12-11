@@ -1,0 +1,57 @@
+.microphone-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--art-space-3);
+  width: 100%;
+}
+.microphone-select {
+  flex: 1;
+  min-width: 220px;
+  max-width: 100%;
+  padding: var(--art-space-3);
+  border: 1px solid var(--art-border);
+  border-radius: var(--art-radius-md);
+  background: var(--art-bg-raised);
+  color: var(--art-fg);
+  font: inherit;
+}
+.microphone-select:focus-visible {
+  outline: none;
+  box-shadow: var(--art-focus-ring);
+}
+.microphone-select:disabled {
+  opacity: 0.6;
+}
+.microphone-test {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--art-space-3);
+}
+.microphone-meter {
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--art-bg-raised);
+  box-shadow: inset 0 0 0 1px var(--art-border);
+  overflow: hidden;
+}
+.microphone-meter::-webkit-meter-bar {
+  border: none;
+  background: transparent;
+}
+.microphone-meter::-webkit-meter-optimum-value {
+  border-radius: 999px;
+  background: var(--art-accent);
+  transition: width 70ms linear;
+}
+.microphone-meter::-moz-meter-bar {
+  background: var(--art-accent);
+}
+.microphone-playback {
+  width: 100%;
+  max-width: 520px;
+}

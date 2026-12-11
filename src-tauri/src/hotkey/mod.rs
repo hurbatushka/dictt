@@ -58,6 +58,22 @@ struct State {
 }
 
 impl State {
+    fn configure(&mut self, s: &Settings) {
+        let mods = families(&s.hotkey.mods);
+        let changed = self.code != s.hotkey.code || self.mods != mods || self.mode != s.mode;
+        self.code = s.hotkey.code;
+        self.mods = mods;
+        self.mode = s.mode;
+        self.double_tap = Duration::from_millis(s.double_tap_ms as u64);
+        self.esc_cancels = s.esc_cancels;
+        // Saving microphone/appearance settings must not lose the pending key-up.
+        if changed {
+            self.down = false;
+            self.last_tap = None;
+            self.generation += 1;
+        }
+    }
+
     /// A key of the hotkey. A single key matches exactly (right Option is not left Option);
     /// in a combination either side of a modifier counts.
     fn part_of(&self, code: u32) -> bool {
@@ -99,7 +115,36 @@ pub(crate) fn is_hotkey(code: u32) -> bool {
     CODE.load(std::sync::atomic::Ordering::Relaxed) == code
 }
 
+/// Only shortcut keys need the Windows state-query fallback. Capture is handled
+/// by the hook or settings window, so assigning a key cannot start a recording.
+#[cfg(target_os = "windows")]
+pub(crate) fn poll_keys() -> Vec<u32> {
+    let Some(hub) = HUB.get() else { return vec![] };
+    let Ok(st) = hub.st.try_lock() else { return vec![] };
+    if st.capture.is_some() { return vec![]; }
+    let mut keys = vec![st.code];
+    if !st.mods.is_empty() {
+        keys.extend(&st.mods);
+        // Either side of a modifier is valid in a combination.
+        for code in keys.clone() {
+            match family(code) {
+                0xA0 | 0xA2 | 0xA4 => keys.extend([family(code), family(code) + 1]),
+                0x5B => keys.extend([0x5B, 0x5C]),
+                _ => (),
+            }
+        }
+    }
+    if st.active && st.esc_cancels { keys.push(ESC); }
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
 pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) {
+    log::info!(
+        "hotkey configured: code {} ({}), modifiers {:?}, mode {:?}",
+        settings.hotkey.code, settings.hotkey.label, settings.hotkey.mods, settings.mode
+    );
     CODE.store(settings.hotkey.code, std::sync::atomic::Ordering::Relaxed);
     let hub = Arc::new(Hub {
         st: Mutex::new(State {
@@ -145,13 +190,7 @@ pub fn configure(s: &Settings) {
     if let Some(h) = HUB.get()
         && let Ok(mut st) = h.st.lock()
     {
-        st.code = s.hotkey.code;
-        st.mods = families(&s.hotkey.mods);
-        st.mode = s.mode;
-        st.double_tap = Duration::from_millis(s.double_tap_ms as u64);
-        st.esc_cancels = s.esc_cancels;
-        st.down = false;
-        st.last_tap = None;
+        st.configure(s);
     }
 }
 
@@ -179,15 +218,22 @@ pub fn capture(timeout: Duration) -> Result<Hotkey, String> {
         st.captured.clear();
     }
     log::info!("hotkey capture: waiting for a key");
-    let r = rx
-        .recv_timeout(timeout)
-        .map_err(|_| "Время вышло".to_string());
+    let r = match rx.recv_timeout(timeout) {
+        Ok(h) => {
+            log::info!("hotkey capture: got code {} ({})", h.code, h.label);
+            Ok(h)
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            log::warn!("hotkey capture: timed out without a key from the system hook");
+            Err("Время вышло".to_string())
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            log::info!("hotkey capture: cancelled by window");
+            Err("Захват отменён".to_string())
+        }
+    };
     if let Ok(mut st) = hub.st.lock() {
         st.capture = None;
-    }
-    match &r {
-        Ok(h) => log::info!("hotkey capture: got code {} ({})", h.code, h.label),
-        Err(_) => log::warn!("hotkey capture: no key from the system hook"),
     }
     r
 }
@@ -274,6 +320,7 @@ impl Hub {
             }
         };
         if let Some(a) = action {
+            log::info!("hotkey action: {a:?}");
             (self.out)(a);
         }
     }
@@ -308,6 +355,7 @@ impl Hub {
                         _ => None,
                     };
                     if let Some(a) = a {
+                        log::info!("hotkey action: {a:?}");
                         (hub.out)(a);
                     }
                 });
@@ -345,17 +393,21 @@ impl Hub {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    const RCMD: u32 = 54;
-    const LCMD: u32 = 55;
-    const LSHIFT: u32 = 56;
-    const LOPT: u32 = 58;
-    const LCTRL: u32 = 59;
-    const ROPT: u32 = 61;
-    const D: u32 = 2;
+    #[cfg(target_os = "macos")]
+    const KEYS: [u32; 7] = [54, 55, 56, 58, 59, 61, 2];
+    #[cfg(target_os = "windows")]
+    const KEYS: [u32; 7] = [0x5C, 0x5B, 0xA0, 0xA4, 0xA2, 0xA5, 0x44];
+    const RCMD: u32 = KEYS[0];
+    const LCMD: u32 = KEYS[1];
+    const LSHIFT: u32 = KEYS[2];
+    const LOPT: u32 = KEYS[3];
+    const LCTRL: u32 = KEYS[4];
+    const ROPT: u32 = KEYS[5];
+    const D: u32 = KEYS[6];
 
     fn hub(code: u32, mods: &[u32]) -> (Arc<Hub>, Arc<Mutex<Vec<Action>>>) {
         let log: Arc<Mutex<Vec<Action>>> = Default::default();
@@ -449,7 +501,7 @@ mod tests {
         press(&h, &[(LCMD, true), (LSHIFT, true), (D, true), (D, false)]);
         let k = rx.try_recv().unwrap();
         assert_eq!((k.code, k.mods.clone()), (D, vec![LCMD, LSHIFT]));
-        assert_eq!(k.label, "⌘ + ⇧ + D");
+        assert_eq!(k.label, if cfg!(target_os = "windows") { "Win + Shift + D" } else { "⌘ + ⇧ + D" });
         // the rest of the release does not start anything
         press(&h, &[(LSHIFT, false), (LCMD, false)]);
     }
@@ -461,7 +513,8 @@ mod tests {
         h.st.lock().unwrap().capture = Some(tx);
         press(&h, &[(ROPT, true), (ROPT, false)]);
         let k = rx.try_recv().unwrap();
-        assert_eq!((k.code, k.mods.len(), k.label.as_str()), (ROPT, 0, "Правый ⌥ Option"));
+        let expected = if cfg!(target_os = "windows") { "Правый Alt" } else { "Правый ⌥ Option" };
+        assert_eq!((k.code, k.mods.len(), k.label.as_str()), (ROPT, 0, expected));
     }
 
     #[test]
@@ -469,7 +522,24 @@ mod tests {
         let json = r#"{"hotkey":{"code":61,"label":"Правый ⌥ Option"},"mode":"both","indicator":{"look":"bars"}}"#;
         let s: Settings = serde_json::from_str(json).expect("parses");
         assert!(s.hotkey.mods.is_empty());
+        assert!(s.microphone.is_empty());
         assert!(s.learn);
         assert_eq!(s.indicator.edge, "aura");
+    }
+
+    #[test]
+    fn microphone_change_keeps_held_shortcut_release() {
+        let (h, actions) = hub(ROPT, &[]);
+        press(&h, &[(ROPT, true)]);
+        held_long(&h);
+        let settings = Settings {
+            hotkey: from_codes(&[ROPT]),
+            mode: Mode::Hold,
+            microphone: "selected-device".into(),
+            ..Settings::default()
+        };
+        h.st.lock().unwrap().configure(&settings);
+        press(&h, &[(ROPT, false)]);
+        assert_eq!(*actions.lock().unwrap(), vec![Action::Start, Action::Stop]);
     }
 }

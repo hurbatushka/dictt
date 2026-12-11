@@ -38,6 +38,9 @@ pub fn run() {
         ))
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
+            commands::list_microphones,
+            commands::test_microphone,
+            commands::stop_microphone_test,
             commands::set_settings,
             commands::capture_hotkey,
             commands::cancel_hotkey_capture,

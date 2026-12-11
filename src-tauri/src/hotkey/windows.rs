@@ -1,33 +1,105 @@
 //! WH_KEYBOARD_LL hook on its own thread with a message loop.
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, MSG, SetTimer,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN,
-    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+    WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 type Callback = Box<dyn Fn(u32, bool) + Send + Sync>;
 static CALLBACK: OnceLock<Callback> = OnceLock::new();
 /// Logged once, so the log shows whether the hook ever gets keys.
 static ALIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static KEYS: [KeyState; 256] = [const { KeyState::new() }; 256];
+static FALLBACK_USED: AtomicBool = AtomicBool::new(false);
+
+struct KeyState {
+    down: AtomicBool,
+    injected: AtomicBool,
+}
+
+impl KeyState {
+    const fn new() -> Self {
+        Self {
+            down: AtomicBool::new(false),
+            injected: AtomicBool::new(false),
+        }
+    }
+
+    fn physical(&self, down: bool) -> bool {
+        self.down.swap(down, Ordering::Relaxed) != down
+    }
+
+    fn poll(&self, down: bool) -> bool {
+        if self.injected.load(Ordering::Relaxed) {
+            if !down {
+                self.injected.store(false, Ordering::Relaxed);
+            }
+            return false;
+        }
+        self.physical(down)
+    }
+}
+
+fn emit(code: u32, down: bool) {
+    if let Some(cb) = CALLBACK.get() {
+        cb(code, down);
+    }
+}
+
+fn poll_keys() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let mut changes = Vec::new();
+    for code in super::poll_keys() {
+        let Some(key) = KEYS.get(code as usize) else {
+            continue;
+        };
+        let down = unsafe { GetAsyncKeyState(code as i32) } < 0;
+        if key.poll(down) {
+            changes.push((code, down));
+        }
+    }
+    // Releases must clear stale modifiers first. For simultaneous presses,
+    // modifiers precede the main letter, even when both changed between ticks.
+    changes.sort_by_key(|(code, down)| (*down, !is_modifier(*code), *code));
+    for (code, down) in changes {
+        if !FALLBACK_USED.swap(true, Ordering::Relaxed) {
+            log::info!("keyboard: using key-state fallback for missed hook events");
+        }
+        if down && matches!(code, 0xA4 | 0xA5 | 0x5B | 0x5C) && super::is_hotkey(code) {
+            mask_menu();
+        }
+        emit(code, down);
+    }
+}
 
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        if !ALIVE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            log::info!(
+                "keyboard hook: first event received (flags=0x{:x})",
+                info.flags.0
+            );
+        }
         // skip keys typed by programs (dictt's own text insertion) and the fake
         // Left Ctrl that Windows sends with Right Alt (AltGr) on many layouts
         let injected = info.flags.0 & 0x10 != 0; // LLKHF_INJECTED
         let altgr_ctrl = info.vkCode == 0xA2 && info.scanCode & 0x200 != 0;
-        if injected || altgr_ctrl {
-            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
-        }
         let down = match wparam.0 as u32 {
             WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
             WM_KEYUP | WM_SYSKEYUP => Some(false),
             _ => None,
         };
+        if injected || altgr_ctrl {
+            if let (Some(key), Some(down)) = (KEYS.get(info.vkCode as usize), down) {
+                key.injected.store(down, Ordering::Relaxed);
+            }
+            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+        }
         // Alt or Win pressed alone opens the app menu / Start on release, and the paste
         // then lands there. A masked no-op key while it is held cancels that (as AutoHotkey does).
         if down == Some(true)
@@ -36,11 +108,10 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         {
             mask_menu();
         }
-        if !ALIVE.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            log::info!("keyboard hook: first key received");
-        }
-        if let (Some(down), Some(cb)) = (down, CALLBACK.get()) {
-            cb(info.vkCode, down);
+        if let (Some(down), Some(key)) = (down, KEYS.get(info.vkCode as usize))
+            && key.physical(down)
+        {
+            emit(info.vkCode, down);
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -112,31 +183,70 @@ fn install() -> Option<HHOOK> {
 
 /// How often the hook is put back: Windows may drop it without telling (timeouts, sleep).
 const REHOOK_MS: u32 = 15_000;
+const POLL_MS: u32 = 10;
 
 pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
     let _ = CALLBACK.set(Box::new(on_key));
-    let _ = std::thread::Builder::new()
+    let result = std::thread::Builder::new()
         .name("dictt-hotkey".into())
         .spawn(|| unsafe {
             no_throttling();
             let mut hook_handle = install();
             log::info!("keyboard hook installed: {}", hook_handle.is_some());
-            SetTimer(None, 0, REHOOK_MS, None);
+            let rehook_timer = SetTimer(None, 0, REHOOK_MS, None);
+            if rehook_timer == 0 {
+                log::error!(
+                    "keyboard hook: recovery timer failed: {}",
+                    windows::core::Error::from_win32()
+                );
+            }
+            let poll_timer = SetTimer(None, 0, POLL_MS, None);
+            if poll_timer == 0 {
+                log::error!(
+                    "keyboard: key-state timer failed: {}",
+                    windows::core::Error::from_win32()
+                );
+            }
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            loop {
+                let result = GetMessageW(&mut msg, None, 0, 0).0;
+                if result <= 0 {
+                    if result == -1 {
+                        log::error!(
+                            "keyboard hook: message loop failed: {}",
+                            windows::core::Error::from_win32()
+                        );
+                    } else {
+                        log::warn!("keyboard hook: message loop stopped");
+                    }
+                    break;
+                }
                 if msg.message == WM_TIMER {
+                    if msg.wParam.0 == poll_timer {
+                        poll_keys();
+                        continue;
+                    }
+                    if msg.wParam.0 != rehook_timer {
+                        continue;
+                    }
                     // fresh hook first, then the old one: no gap without a hook
-                    if let Some(new) = install() {
-                        if let Some(old) = hook_handle.replace(new) {
-                            let _ = UnhookWindowsHookEx(old);
-                        }
+                    if let Some(new) = install()
+                        && let Some(old) = hook_handle.replace(new)
+                    {
+                        let _ = UnhookWindowsHookEx(old);
                     }
                     continue;
                 }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            if let Some(h) = hook_handle {
+                let _ = UnhookWindowsHookEx(h);
+            }
         });
+    if let Err(e) = result {
+        log::error!("keyboard hook: cannot start listener thread: {e}");
+    }
 }
 
 pub fn is_modifier(code: u32) -> bool {
@@ -180,5 +290,38 @@ pub fn label(code: u32) -> String {
         0x70..=0x87 => format!("F{}", code - 0x6F),
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(code).map(String::from).unwrap_or_default(),
         _ => format!("Клавиша {code}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polling_recovers_a_missing_press_and_release() {
+        let key = KeyState::new();
+        assert!(key.poll(true));
+        assert!(!key.poll(true));
+        assert!(key.poll(false));
+        assert!(!key.poll(false));
+    }
+
+    #[test]
+    fn hook_and_polling_do_not_duplicate_events() {
+        let key = KeyState::new();
+        assert!(key.physical(true));
+        assert!(!key.poll(true));
+        assert!(key.poll(false));
+        assert!(!key.physical(false));
+    }
+
+    #[test]
+    fn polling_ignores_synthetic_paste_modifier() {
+        let key = KeyState::new();
+        key.injected.store(true, Ordering::Relaxed);
+        assert!(!key.poll(true));
+        key.injected.store(false, Ordering::Relaxed);
+        assert!(!key.poll(false));
+        assert!(key.poll(true), "the next physical press must still work");
     }
 }

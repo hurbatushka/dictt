@@ -58,6 +58,7 @@ export type Settings = {
   liveTyping: boolean;
   indicator: IndicatorSettings;
   language: Language;
+  microphone: string;
   dictionary: DictionaryEntry[];
   ai: AiSettings;
   historyEnabled: boolean;
@@ -86,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
     edge: "aura",
   },
   language: "ru",
+  microphone: "",
   dictionary: [],
   ai: {
     enabled: false,

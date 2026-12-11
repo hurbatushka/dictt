@@ -140,6 +140,10 @@ impl Dictation {
     }
 
     pub fn start(self: &Arc<Self>) {
+        if audio::microphone_test_running() {
+            hotkey::set_active(false);
+            return;
+        }
         let mut g = self.lock();
         if matches!(g.state, DState::Listening | DState::Processing) {
             return;
@@ -175,7 +179,7 @@ impl Dictation {
         let sink = asr.sink();
         let app = self.app.clone();
         let (mut last, mut peak) = (Instant::now(), 0.0f32);
-        let rec = Recorder::start(move |chunk| {
+        let rec = Recorder::start(&s.microphone, move |chunk| {
             peak = peak.max((audio::rms(&chunk) * 7.0).min(1.0));
             if last.elapsed() >= Duration::from_millis(33) {
                 let _ = app.emit("dictation://level", serde_json::json!({ "level": peak }));
