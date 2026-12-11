@@ -50,11 +50,13 @@ bun run tauri build   # установщик в src-tauri/target/release/bundle
 
 ## Выпуск версии
 
-Поднимите версию в `package.json`, `src-tauri/Cargo.toml` и `src-tauri/tauri.conf.json`, затем:
+Одна команда:
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+bun run ship          # 1.0.0 → 1.0.1; также ship minor, ship major, ship 1.2.0, ship --dry
 ```
+
+Скрипт `scripts/ship.sh` прогоняет проверки, поднимает версию в `package.json`, `src-tauri/Cargo.toml` и `src-tauri/tauri.conf.json`, отправляет коммит, ждёт проверку на Mac и Windows, ставит тег, ждёт сборку и проверяет, что в релизе есть все установщики, а `latest.json` видят Mac и Windows. Нужен вход в `gh`.
 
 GitHub Actions соберёт установщики для Mac и Windows, опубликует релиз и `latest.json` для автообновлений. Нужны секреты репозитория `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
