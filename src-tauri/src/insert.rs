@@ -201,9 +201,9 @@ mod snapshot {
 
     #[cfg(target_os = "windows")]
     pub fn put(saved: Saved) {
-        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::Foundation::{GlobalFree, HANDLE};
         use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
-        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock};
+        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
         if !open() {
             log::warn!("clipboard restore failed: busy");
             return;
