@@ -64,8 +64,14 @@ say "Проверки (TypeScript, Biome, тесты Rust)"
 bunx tsc --noEmit -p . || fail "TypeScript нашёл ошибки"
 bunx biome check src >/dev/null || { bunx biome check src | tail -20; fail "Biome нашёл ошибки"; }
 bun run build >/dev/null || fail "Интерфейс не собирается"
-(cd src-tauri && cargo test --lib -q 2>&1 | tail -3) || fail "Тесты Rust не прошли"
-ok "всё чисто"
+if (cd src-tauri && cargo metadata --offline --format-version 1 >/dev/null 2>&1); then
+  (cd src-tauri && cargo test --lib -q 2>&1 | tail -3) || fail "Тесты Rust не прошли"
+  ok "всё чисто"
+else
+  # a new dependency is not downloaded yet (tinyasr is ~700 MB): GitHub runs the same tests on
+  # Mac and Windows anyway, and nothing is published until they pass
+  ok "интерфейс чист; Rust проверит GitHub (новые зависимости ещё не скачаны на этот Mac)"
+fi
 
 if [ "$DRY" = 1 ]; then
   say "Пробный запуск: дальше выпустил бы $TAG"
