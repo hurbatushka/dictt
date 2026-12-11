@@ -24,7 +24,7 @@ export type IndicatorSettings = {
   edge: EdgeStyle;
 };
 
-export type AiMode = "clean" | "rewrite" | "task";
+export type AiMode = "clean" | "rewrite" | "structure" | "task";
 export type AiProvider =
   | "openrouter"
   | "openai"
@@ -61,6 +61,8 @@ export type Settings = {
   dictionary: DictionaryEntry[];
   ai: AiSettings;
   historyEnabled: boolean;
+  /** предлагать добавить в словарь слово, которое поправили после вставки */
+  learn: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -94,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
     context: true,
   },
   historyEnabled: true,
+  learn: true,
 };
 
 export const COLORS: { id: ColorName; name: string; rgb: string }[] = [

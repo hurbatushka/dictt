@@ -317,6 +317,8 @@ fn show_now(app: &AppHandle) {
     let Some(w) = app.get_webview_window("hud") else {
         return;
     };
+    // a suggestion card may have made the window clickable
+    let _ = w.set_ignore_cursor_events(true);
     let Some(s) = effective(settings::current(app)) else {
         return;
     };
@@ -344,6 +346,40 @@ pub fn hide(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(w) = a.get_webview_window("hud") {
+            let _ = w.hide();
+        }
+    });
+}
+
+/// Size of the «Добавить в словарь?» card (src/features/hud/suggest.css).
+const SUGGEST: (f64, f64) = (360.0, 64.0);
+
+/// Shows the dictionary suggestion card; it takes clicks until it is answered.
+pub fn show_suggestion(app: &AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = a.get_webview_window("hud") else { return };
+        let mut s = settings::current(&a);
+        s.indicator.look = "bars".into();
+        s.indicator.background = Background::None;
+        if island(&s) || s.indicator.position == Position::Cursor {
+            s.indicator.position = Position::Top;
+        }
+        resize_now(&w, SUGGEST.0, SUGGEST.1);
+        apply_background(&w, &s);
+        position(&a, &w, &s);
+        let _ = w.set_ignore_cursor_events(false);
+        if !order_front(&w, false) {
+            let _ = w.show();
+        }
+    });
+}
+
+pub fn end_suggestion(app: &AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = a.get_webview_window("hud") {
+            let _ = w.set_ignore_cursor_events(true);
             let _ = w.hide();
         }
     });

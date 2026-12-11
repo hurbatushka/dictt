@@ -90,6 +90,8 @@ pub struct Settings {
     pub show_in_dock: bool,
     pub indicator: Indicator,
     pub language: String,
+    /// Offer a dictionary entry when the user corrects a word after insertion.
+    pub learn: bool,
     pub dictionary: Vec<DictEntry>,
     pub auto_update: bool,
     pub launch_at_login: bool,
@@ -112,6 +114,7 @@ impl Default for Settings {
             show_in_dock: false,
             indicator: Indicator::default(),
             language: "ru".into(),
+            learn: true,
             dictionary: vec![],
             auto_update: true,
             launch_at_login: true,

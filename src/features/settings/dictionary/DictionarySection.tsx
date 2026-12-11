@@ -5,10 +5,13 @@ import {
   IconButton,
   IconTrash,
   Input,
+  Switch,
   Text,
   useListTrack,
 } from "../../../shared/ds";
 import type { DictionaryEntry } from "../../../shared/settings";
+import { isMac } from "../indicator/FullscreenField";
+import { RowGroup } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import "./dictionary.css";
 
@@ -75,6 +78,23 @@ export function DictionarySection({ settings, update }: SectionProps) {
       title="Словарь"
       lead="Замены работают после распознавания, без учёта регистра."
     >
+      <RowGroup
+        rows={[
+          {
+            label: "Предлагать после правки",
+            caption: isMac
+              ? "Поправили слово после вставки — dictt предложит запомнить замену"
+              : "Пока работает только на Mac",
+            control: (
+              <Switch
+                aria-label="Предлагать после правки"
+                checked={settings.learn}
+                onCheckedChange={(learn) => update({ learn })}
+              />
+            ),
+          },
+        ]}
+      />
       <form className="dict__form" onSubmit={add}>
         <FieldBlock label="Как слышится">
           <Input

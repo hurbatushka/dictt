@@ -206,3 +206,16 @@ pub fn open_logs() {
 pub fn clear_ai_context() {
     crate::ai::clear_context();
 }
+
+/// The user's answer to «Добавить в словарь?». Accepted pairs are marked as learned.
+#[tauri::command]
+pub fn answer_suggestion(app: AppHandle, accept: bool, from: String, to: String) -> Result<(), String> {
+    crate::hud::end_suggestion(&app);
+    if !accept {
+        return Ok(());
+    }
+    let mut s = settings::current(&app);
+    s.dictionary.retain(|d| d.from.to_lowercase() != from.to_lowercase());
+    s.dictionary.push(crate::settings::DictEntry { from, to, learned: true });
+    commit(&app, &s)
+}

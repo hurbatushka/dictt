@@ -9,6 +9,7 @@ mod hotkey;
 mod hud;
 mod insert;
 mod live;
+mod learn;
 mod logging;
 mod permissions;
 mod settings;
@@ -43,6 +44,7 @@ pub fn run() {
             commands::hotkey_from_code,
             commands::get_model_info,
             commands::speech_models,
+            commands::answer_suggestion,
             commands::prepare_language,
             commands::permissions_status,
             commands::open_permission_settings,

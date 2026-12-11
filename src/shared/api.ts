@@ -48,6 +48,7 @@ type Commands = {
   clear_ai_context: { args: undefined; ret: undefined };
   get_settings: { args: undefined; ret: Settings };
   speech_models: { args: undefined; ret: SpeechModel[] };
+  answer_suggestion: { args: { accept: boolean; from: string; to: string }; ret: undefined };
   prepare_language: { args: { lang: string }; ret: undefined };
   set_settings: { args: { settings: Settings }; ret: Settings };
   capture_hotkey: { args: undefined; ret: Hotkey };
@@ -75,6 +76,7 @@ export type Events = {
   "update://available": { version?: string; notes?: string };
   "update://progress": { downloaded: number; total: number | null };
   "update://error": { message: string };
+  "dictionary://suggest": { from: string; to: string };
   "models://progress": { name: string; done: number; total: number };
 };
 
@@ -102,6 +104,9 @@ function sampleHistory(): HistoryEntry[] {
   ];
 }
 let historyMemory: HistoryEntry[] = sampleHistory();
+// браузерный режим: события можно посылать из консоли, чтобы смотреть экраны без Tauri
+if (typeof window !== "undefined" && !inTauri())
+  (window as unknown as { dicttEmit: typeof emitLocal }).dicttEmit = emitLocal;
 const modelsMemory: SpeechModel[] = [
   { name: "en-ru-uk", langs: ["ru", "uk", "en"], sizeMb: 31.9, downloaded: true, active: true },
   {
@@ -133,6 +138,12 @@ const fallbacks: {
   },
   get_settings: async () => memory,
   speech_models: async () => modelsMemory,
+  answer_suggestion: async ({ accept, from, to }) => {
+    if (accept) {
+      memory = { ...memory, dictionary: [...memory.dictionary, { from, to, learned: true }] };
+      emitLocal("settings://changed", memory);
+    }
+  },
   prepare_language: async ({ lang }) => {
     const m = modelsMemory.find((x) => x.langs.includes(lang)) ?? modelsMemory[0];
     if (!m.downloaded) {
@@ -208,6 +219,8 @@ export async function getAppVersion(): Promise<string> {
 export const api = {
   getSettings: () => invoke("get_settings"),
   speechModels: () => invoke("speech_models"),
+  answerSuggestion: (accept: boolean, from: string, to: string) =>
+    invoke("answer_suggestion", { accept, from, to }),
   prepareLanguage: (lang: string) => invoke("prepare_language", { lang }),
   setSettings: (settings: Settings) => invoke("set_settings", { settings }),
   captureHotkey: () => invoke("capture_hotkey"),

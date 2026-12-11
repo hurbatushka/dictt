@@ -145,6 +145,7 @@ impl Dictation {
             return;
         }
         g.generation += 1;
+        crate::learn::cancel();
         if !asr::loaded() {
             self.fail(&mut g, "Модель ещё загружается");
             return;
@@ -284,6 +285,9 @@ impl Dictation {
                     .emit("dictation://inserted", serde_json::json!({ "text": text }));
                 self.set_state(&mut g, DState::Done, None);
                 self.schedule_hide(generation, 300);
+                if s.learn {
+                    crate::learn::watch(&self.app, text.clone());
+                }
                 // history has its own locks: never touch it while holding the dictation lock
                 drop(g);
                 if s.history_enabled {
