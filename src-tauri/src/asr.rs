@@ -19,7 +19,7 @@ pub const CATALOG: &[(&str, &[&str], f64)] = &[
     ("uz", &["uz", "en"], 32.6),
 ];
 pub const DEFAULT_MODEL: &str = "en-ru-uk";
-/// Pinned to the tinyasr revision the app is built with, so files match the library.
+/// Model assets are pinned separately from the runtime; newer runtimes support these files.
 const MODELS_URL: &str = "https://raw.githubusercontent.com/dkaraush/tinyasr/58079749c5b6b7a42b5fba3a7d14f9e65af2baa1/models";
 
 struct Active {
@@ -269,7 +269,7 @@ fn is_lang(code: &str, lang: &str) -> bool {
 
 enum Msg {
     Audio(Vec<f32>),
-    Finish,
+    Finish(std::time::Instant),
     Cancel,
 }
 
@@ -328,12 +328,16 @@ fn run(
                 let ev = session.push(&chunk);
                 handle(ev, &mut committed);
             }
-            Msg::Finish => {
+            Msg::Finish(requested_at) => {
+                let queued_ms = requested_at.elapsed().as_millis();
                 let t = std::time::Instant::now();
                 handle(session.push(&pad), &mut committed);
                 let ev = session.finish();
                 handle(ev, &mut committed);
-                log::info!("asr finish took {} ms", t.elapsed().as_millis());
+                log::info!(
+                    "asr finish took {} ms (audio queue drain: {queued_ms} ms, total stop latency: {} ms)",
+                    t.elapsed().as_millis(), requested_at.elapsed().as_millis()
+                );
                 break;
             }
             Msg::Cancel => return String::new(),
@@ -366,7 +370,7 @@ impl AsrSession {
     }
 
     pub fn finish(self) -> String {
-        let _ = self.tx.send(Msg::Finish);
+        let _ = self.tx.send(Msg::Finish(std::time::Instant::now()));
         self.handle.join().unwrap_or_default()
     }
 
