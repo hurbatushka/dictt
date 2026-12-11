@@ -1,6 +1,6 @@
 [package]
 name = "dictt"
-version = "0.1.7"
+version = "0.1.8"
 description = "Local dictation"
 authors = ["dictt"]
 license = "GPL-3.0-or-later"
