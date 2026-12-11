@@ -47,6 +47,7 @@ pub fn apply_dictionary(text: &str, dict: &[DictEntry]) -> String {
 }
 
 pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    crate::clipboard::mark_own(text);
     arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text.to_string()))
         .map_err(|e| e.to_string())
@@ -56,6 +57,11 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
 pub fn paste(text: &str, restore: bool) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     let old = if restore { cb.get_text().ok() } else { None };
+    // dictt's own writes must not show up in the history of what the user copied
+    crate::clipboard::mark_own(text);
+    if let Some(o) = &old {
+        crate::clipboard::mark_own(o);
+    }
     cb.set_text(text.to_string()).map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(60));
     let result = press_paste();

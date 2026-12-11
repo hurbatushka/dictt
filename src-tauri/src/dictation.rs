@@ -295,7 +295,7 @@ impl Dictation {
                 // history has its own locks: never touch it while holding the dictation lock
                 drop(g);
                 if s.history_enabled {
-                    let entry = history::add(&self.app, &text);
+                    let entry = history::add(&self.app, history::Kind::Dictated, &text);
                     let _ = self.app.emit("history://added", entry);
                 }
             }

@@ -181,10 +181,17 @@ pub async fn has_ai_key(provider: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub async fn list_ai_models(app: AppHandle, provider: String) -> Result<Vec<String>, String> {
+pub async fn list_ai_models(
+    app: AppHandle,
+    provider: String,
+    base_url: Option<String>,
+) -> Result<Vec<String>, String> {
     let mut cfg = settings::current(&app).ai;
     cfg.provider = ai::Provider::parse(&provider)?;
-    if cfg.provider != settings::current(&app).ai.provider {
+    if let Some(u) = base_url {
+        // the address being typed: settings are saved with a delay and may still hold the old one
+        cfg.base_url = u;
+    } else if cfg.provider != settings::current(&app).ai.provider {
         // a base URL belongs to the selected provider only
         cfg.base_url = String::new();
     }
@@ -198,18 +205,18 @@ pub async fn test_ai(app: AppHandle) -> Result<ai::TestResult, String> {
 }
 
 #[tauri::command]
-pub fn get_history(app: AppHandle) -> Vec<history::Entry> {
-    history::list(&app)
+pub fn get_history(app: AppHandle, kind: Option<history::Kind>) -> Vec<history::Entry> {
+    history::list(&app, kind.unwrap_or_default())
 }
 
 #[tauri::command]
-pub fn delete_history_item(app: AppHandle, id: u64) {
-    history::delete(&app, id);
+pub fn delete_history_item(app: AppHandle, id: u64, kind: Option<history::Kind>) {
+    history::delete(&app, kind.unwrap_or_default(), id);
 }
 
 #[tauri::command]
-pub fn clear_history(app: AppHandle) {
-    history::clear(&app);
+pub fn clear_history(app: AppHandle, kind: Option<history::Kind>) {
+    history::clear(&app, kind.unwrap_or_default());
 }
 
 #[tauri::command]

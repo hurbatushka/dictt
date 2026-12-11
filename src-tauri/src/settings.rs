@@ -102,6 +102,8 @@ pub struct Settings {
     pub ai: crate::ai::AiSettings,
     /// Keep a history of dictated phrases.
     pub history_enabled: bool,
+    /// Keep a history of text the user copies (not dictt's own paste).
+    pub clipboard_history: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +126,7 @@ impl Default for Settings {
             live_typing: true,
             ai: Default::default(),
             history_enabled: true,
+            clipboard_history: true,
         }
     }
 }

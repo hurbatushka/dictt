@@ -4,6 +4,7 @@ mod audio;
 mod commands;
 mod dictation;
 mod fullscreen;
+mod clipboard;
 mod history;
 mod hotkey;
 mod hud;
@@ -107,6 +108,7 @@ pub fn run() {
                 }
             });
             updater::spawn_background(&handle);
+            clipboard::watch(&handle);
             if !existed {
                 let _ = settings::save(&handle, &s);
                 commands::sync_autostart(&handle, s.launch_at_login);

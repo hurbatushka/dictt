@@ -1,11 +1,35 @@
-//! Dictation history: newest first, capped, kept in memory and mirrored to `history.json`.
+//! Two histories, newest first, capped, kept in memory and mirrored to disk:
+//! what was dictated (`history.json`) and what the user copied (`clipboard.json`).
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 
-const LIMIT: usize = 1000;
+/// Which list: dictated text or text the user copied.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Dictated,
+    Copied,
+}
+
+impl Kind {
+    fn file(self) -> &'static str {
+        match self {
+            Kind::Dictated => "history.json",
+            Kind::Copied => "clipboard.json",
+        }
+    }
+
+    fn limit(self) -> usize {
+        match self {
+            Kind::Dictated => 1000,
+            Kind::Copied => 500,
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -16,10 +40,25 @@ pub struct Entry {
 }
 
 #[derive(Default)]
-pub struct HistoryState {
+struct Store {
     items: Mutex<Vec<Entry>>,
     /// Serializes file writes so an older snapshot never overwrites a newer one.
     io: Mutex<()>,
+}
+
+#[derive(Default)]
+pub struct HistoryState {
+    dictated: Store,
+    copied: Store,
+}
+
+impl HistoryState {
+    fn get(&self, kind: Kind) -> &Store {
+        match kind {
+            Kind::Dictated => &self.dictated,
+            Kind::Copied => &self.copied,
+        }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -29,28 +68,32 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn path(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join("history.json"))
+fn path(app: &AppHandle, kind: Kind) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|d| d.join(kind.file()))
 }
 
-/// Loads the file into a fresh state. Missing or corrupt file gives an empty list.
-pub fn load(app: &AppHandle) -> HistoryState {
+fn load_one(app: &AppHandle, kind: Kind) -> Store {
     let mut items: Vec<Entry> = Vec::new();
-    if let Some(p) = path(app)
+    if let Some(p) = path(app, kind)
         && let Ok(text) = std::fs::read_to_string(&p)
     {
         match serde_json::from_str(&text) {
             Ok(v) => items = v,
-            Err(e) => log::warn!("history.json is invalid, starting empty: {e}"),
+            Err(e) => log::warn!("{} is invalid, starting empty: {e}", kind.file()),
         }
     }
-    items.truncate(LIMIT);
-    HistoryState {
+    items.truncate(kind.limit());
+    Store {
         items: Mutex::new(items),
         io: Mutex::new(()),
+    }
+}
+
+/// Loads both files into a fresh state. A missing or corrupt file gives an empty list.
+pub fn load(app: &AppHandle) -> HistoryState {
+    HistoryState {
+        dictated: load_one(app, Kind::Dictated),
+        copied: load_one(app, Kind::Copied),
     }
 }
 
@@ -58,18 +101,19 @@ fn state(app: &AppHandle) -> tauri::State<'_, HistoryState> {
     app.state::<HistoryState>()
 }
 
-fn lock(s: &HistoryState) -> std::sync::MutexGuard<'_, Vec<Entry>> {
+fn lock(s: &Store) -> std::sync::MutexGuard<'_, Vec<Entry>> {
     s.items.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Writes the current list on a background thread.
-fn persist(app: &AppHandle) {
+fn persist(app: &AppHandle, kind: Kind) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let Some(p) = path(&app) else { return };
-        let s = state(&app);
+        let Some(p) = path(&app, kind) else { return };
+        let st = state(&app);
+        let s = st.get(kind);
         let _io = s.io.lock().unwrap_or_else(|e| e.into_inner());
-        let json = match serde_json::to_string(&*lock(&s)) {
+        let json = match serde_json::to_string(&*lock(s)) {
             Ok(j) => j,
             Err(e) => return log::warn!("history serialize failed: {e}"),
         };
@@ -83,14 +127,18 @@ fn persist(app: &AppHandle) {
     });
 }
 
-pub fn list(app: &AppHandle) -> Vec<Entry> {
-    lock(&state(app)).clone()
+pub fn list(app: &AppHandle, kind: Kind) -> Vec<Entry> {
+    lock(state(app).get(kind)).clone()
 }
 
-pub fn add(app: &AppHandle, text: &str) -> Entry {
+pub fn add(app: &AppHandle, kind: Kind, text: &str) -> Entry {
     let entry = {
-        let s = state(app);
-        let mut items = lock(&s);
+        let st = state(app);
+        let mut items = lock(st.get(kind));
+        if kind == Kind::Copied {
+            // copied the same text again: move it to the top instead of a duplicate
+            items.retain(|e| e.text != text);
+        }
         let at = now_ms();
         let id = items.first().map_or(at, |e| at.max(e.id + 1));
         let entry = Entry {
@@ -99,19 +147,19 @@ pub fn add(app: &AppHandle, text: &str) -> Entry {
             text: text.to_string(),
         };
         items.insert(0, entry.clone());
-        items.truncate(LIMIT);
+        items.truncate(kind.limit());
         entry
     };
-    persist(app);
+    persist(app, kind);
     entry
 }
 
-pub fn delete(app: &AppHandle, id: u64) {
-    lock(&state(app)).retain(|e| e.id != id);
-    persist(app);
+pub fn delete(app: &AppHandle, kind: Kind, id: u64) {
+    lock(state(app).get(kind)).retain(|e| e.id != id);
+    persist(app, kind);
 }
 
-pub fn clear(app: &AppHandle) {
-    lock(&state(app)).clear();
-    persist(app);
+pub fn clear(app: &AppHandle, kind: Kind) {
+    lock(state(app).get(kind)).clear();
+    persist(app, kind);
 }

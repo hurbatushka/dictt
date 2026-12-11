@@ -27,6 +27,8 @@ export type UpdateInfo = {
 export type AiTestResult = { ok: boolean; ms: number; sample?: string; message?: string };
 
 export type HistoryEntry = { id: number; at: number; text: string };
+/** «Надиктовано» или «Скопировано» самим пользователем. */
+export type HistoryKind = "dictated" | "copied";
 export type Microphone = { id: string; name: string };
 export type MicrophoneTestResult = {
   hasSignal: boolean;
@@ -47,13 +49,13 @@ type Commands = {
   list_microphones: { args: undefined; ret: Microphone[] };
   test_microphone: { args: { microphone: string; testId: string }; ret: MicrophoneTestResult };
   stop_microphone_test: { args: { testId: string }; ret: undefined };
-  get_history: { args: undefined; ret: HistoryEntry[] };
-  delete_history_item: { args: { id: number }; ret: undefined };
-  clear_history: { args: undefined; ret: undefined };
+  get_history: { args: { kind: HistoryKind }; ret: HistoryEntry[] };
+  delete_history_item: { args: { id: number; kind: HistoryKind }; ret: undefined };
+  clear_history: { args: { kind: HistoryKind }; ret: undefined };
   copy_text: { args: { text: string }; ret: undefined };
   set_ai_key: { args: { provider: AiProvider; key: string }; ret: undefined };
   has_ai_key: { args: { provider: AiProvider }; ret: boolean };
-  list_ai_models: { args: { provider: AiProvider }; ret: string[] };
+  list_ai_models: { args: { provider: AiProvider; baseUrl?: string }; ret: string[] };
   test_ai: { args: undefined; ret: AiTestResult };
   clear_ai_context: { args: undefined; ret: undefined };
   get_settings: { args: undefined; ret: Settings };
@@ -83,6 +85,7 @@ export type Events = {
   "dictation://inserted": { text: string };
   "settings://changed": Settings;
   "history://added": HistoryEntry;
+  "clipboard://added": HistoryEntry;
   "hud://position": { position: Position };
   "update://available": { version?: string; notes?: string };
   "update://progress": { downloaded: number; total: number | null };
@@ -114,7 +117,13 @@ function sampleHistory(): HistoryEntry[] {
     { id: 1, at: at(1, 21, 3), text: "Купить молоко, хлеб и яйца." },
   ];
 }
-let historyMemory: HistoryEntry[] = sampleHistory();
+const historyMemory: Record<HistoryKind, HistoryEntry[]> = {
+  dictated: sampleHistory(),
+  copied: [
+    { id: 12, at: Date.now() - 60_000, text: "https://github.com/hurbatushka/dictt" },
+    { id: 11, at: Date.now() - 3_600_000, text: "npm run tauri build" },
+  ],
+};
 // браузерный режим: события можно посылать из консоли, чтобы смотреть экраны без Tauri
 if (typeof window !== "undefined" && !inTauri())
   (window as unknown as { dicttEmit: typeof emitLocal }).dicttEmit = emitLocal;
@@ -142,12 +151,12 @@ const fallbacks: {
     throw new Error("Проверка микрофона доступна в приложении dictt.");
   },
   stop_microphone_test: async () => {},
-  get_history: async () => historyMemory,
+  get_history: async (a) => historyMemory[a.kind],
   delete_history_item: async (a) => {
-    historyMemory = historyMemory.filter((e) => e.id !== a?.id);
+    historyMemory[a.kind] = historyMemory[a.kind].filter((e) => e.id !== a.id);
   },
-  clear_history: async () => {
-    historyMemory = [];
+  clear_history: async (a) => {
+    historyMemory[a.kind] = [];
   },
   copy_text: async (a) => {
     await navigator.clipboard?.writeText(a?.text ?? "").catch(() => {});
@@ -258,10 +267,11 @@ export const api = {
   installUpdate: () => invoke("install_update"),
   setAiKey: (provider: AiProvider, key: string) => invoke("set_ai_key", { provider, key }),
   hasAiKey: (provider: AiProvider) => invoke("has_ai_key", { provider }),
-  listAiModels: (provider: AiProvider) => invoke("list_ai_models", { provider }),
+  listAiModels: (provider: AiProvider, baseUrl?: string) =>
+    invoke("list_ai_models", { provider, baseUrl }),
   testAi: () => invoke("test_ai"),
-  getHistory: () => invoke("get_history"),
-  deleteHistoryItem: (id: number) => invoke("delete_history_item", { id }),
-  clearHistory: () => invoke("clear_history"),
+  getHistory: (kind: HistoryKind) => invoke("get_history", { kind }),
+  deleteHistoryItem: (kind: HistoryKind, id: number) => invoke("delete_history_item", { id, kind }),
+  clearHistory: (kind: HistoryKind) => invoke("clear_history", { kind }),
   copyText: (text: string) => invoke("copy_text", { text }),
 };

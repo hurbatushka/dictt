@@ -37,7 +37,8 @@ export function SettingsWindow() {
   const { settings, update } = useSettings();
   const dictationError = useDictationError();
   const updater = useUpdater();
-  const history = useHistory();
+  const history = useHistory("dictated");
+  const copied = useHistory("copied");
   useApplyTheme();
   const [active, setActive] = useState<Id>("general");
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
@@ -116,7 +117,7 @@ export function SettingsWindow() {
         {active === "indicator" && <IndicatorSection {...props} />}
         {active === "microphone" && <MicrophoneSection {...props} />}
         {active === "ai" && <AiSection {...props} />}
-        {active === "history" && <HistorySection {...props} history={history} />}
+        {active === "history" && <HistorySection {...props} history={history} copied={copied} />}
         {active === "dictionary" && <DictionarySection {...props} />}
         {active === "about" && <AboutSection {...props} updater={updater} />}
       </main>

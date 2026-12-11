@@ -62,6 +62,7 @@ export type Settings = {
   dictionary: DictionaryEntry[];
   ai: AiSettings;
   historyEnabled: boolean;
+  clipboardHistory: boolean;
   /** предлагать добавить в словарь слово, которое поправили после вставки */
   learn: boolean;
 };
@@ -98,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
     context: true,
   },
   historyEnabled: true,
+  clipboardHistory: true,
   learn: true,
 };
 
