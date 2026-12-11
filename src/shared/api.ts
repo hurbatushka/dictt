@@ -141,14 +141,53 @@ const modelsMemory: SpeechModel[] = [
   { name: "uz", langs: ["uz", "en"], sizeMb: 32.6, downloaded: false, active: false },
 ];
 
+function toneWav(): string {
+  const rate = 8000;
+  const n = rate * 2;
+  const buf = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o: number, t: string) => {
+    for (let i = 0; i < t.length; i++) buf.setUint8(o + i, t.charCodeAt(i));
+  };
+  str(0, "RIFF");
+  buf.setUint32(4, 36 + n * 2, true);
+  str(8, "WAVEfmt ");
+  buf.setUint32(16, 16, true);
+  buf.setUint16(20, 1, true);
+  buf.setUint16(22, 1, true);
+  buf.setUint32(24, rate, true);
+  buf.setUint32(28, rate * 2, true);
+  buf.setUint16(32, 2, true);
+  buf.setUint16(34, 16, true);
+  str(36, "data");
+  buf.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++)
+    buf.setInt16(44 + i * 2, Math.sin((i / rate) * 2 * Math.PI * 440) * 3000, true);
+  let bin = "";
+  const bytes = new Uint8Array(buf.buffer);
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const fallbacks: {
   [K in keyof Commands]: (args: Commands[K]["args"]) => Promise<Commands[K]["ret"]>;
 } = {
-  list_microphones: async () => [],
-  test_microphone: async () => {
-    throw new Error("Проверка микрофона доступна в приложении dictt.");
+  list_microphones: async () => [
+    { id: "builtin", name: "Микрофон MacBook Pro" },
+    { id: "airpods", name: "AirPods Pro" },
+    { id: "usb", name: "Shure MV7+ USB" },
+  ],
+  test_microphone: async ({ testId }) => {
+    // браузерный режим: изображаем речь и отдаём короткий тон, чтобы было что послушать
+    for (let i = 0; i < 40; i++) {
+      await sleep(70);
+      emitLocal("microphone://test-level", {
+        testId,
+        level: Math.abs(Math.sin(i / 3)) * (0.25 + Math.random() * 0.35),
+      });
+    }
+    return { hasSignal: true, receivedAudio: true, cancelled: false, wavBase64: toneWav() };
   },
   stop_microphone_test: async () => {},
   get_history: async (a) => historyMemory[a.kind],

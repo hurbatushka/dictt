@@ -1,57 +1,331 @@
-.microphone-controls {
+/* ---------- выбор устройства ---------- */
+.mic__pick {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+}
+.mic__field {
+  width: 100%;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--art-space-3);
-  width: 100%;
-}
-.microphone-select {
-  flex: 1;
-  min-width: 220px;
-  max-width: 100%;
-  padding: var(--art-space-3);
-  border: 1px solid var(--art-border);
-  border-radius: var(--art-radius-md);
+  padding: var(--art-space-2) var(--art-space-3) var(--art-space-2) var(--art-space-2);
+  border: 0;
+  border-radius: var(--art-radius-xl);
   background: var(--art-bg-raised);
+  box-shadow: inset 0 0 0 1px var(--art-border-subtle);
   color: var(--art-fg);
   font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    box-shadow 0.15s,
+    background 0.15s;
 }
-.microphone-select:focus-visible {
+.mic__field:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--art-border);
+}
+.mic__field[data-open] {
+  box-shadow: inset 0 0 0 1px var(--art-border-strong);
+}
+.mic__field:focus-visible {
   outline: none;
   box-shadow: var(--art-focus-ring);
 }
-.microphone-select:disabled {
-  opacity: 0.6;
+.mic__field:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
-.microphone-test {
-  width: 100%;
+.mic__glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--art-radius-lg);
+  background: var(--art-fill);
+  color: var(--art-accent);
+}
+.mic__field[data-missing] .mic__glyph {
+  color: var(--art-warning);
+}
+.mic__label,
+.mic__opt-text {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--art-space-3);
+  gap: 1px;
 }
-.microphone-meter {
-  appearance: none;
-  width: 100%;
-  height: 12px;
-  border-radius: 999px;
-  background: var(--art-bg-raised);
-  box-shadow: inset 0 0 0 1px var(--art-border);
+.mic__name {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--art-text-sm);
+  font-weight: 500;
 }
-.microphone-meter::-webkit-meter-bar {
-  border: none;
+.mic__note {
+  font-size: var(--art-text-xs);
+  color: var(--art-fg-3);
+}
+.mic__field[data-missing] .mic__note {
+  color: var(--art-warning);
+}
+.mic__chev {
+  flex: none;
+  display: grid;
+  color: var(--art-fg-3);
+  transition: transform 0.2s;
+}
+.mic__field[data-open] .mic__chev {
+  transform: rotate(180deg);
+}
+
+.mic__pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: var(--art-z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-1);
+  padding: var(--art-space-2);
+  border-radius: var(--art-radius-xl);
+  background: var(--art-bg-raised);
+  box-shadow:
+    var(--art-shadow-overlay),
+    inset 0 0 0 1px var(--art-border-subtle);
+  transform-origin: top center;
+  animation: mic-pop 0.16s ease-out;
+}
+@keyframes mic-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.mic__pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--art-space-1) var(--art-space-1) var(--art-space-1) var(--art-space-2);
+}
+.mic__refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--art-radius-sm);
   background: transparent;
+  color: var(--art-fg-2);
+  font: inherit;
+  font-size: var(--art-text-xs);
+  cursor: pointer;
 }
-.microphone-meter::-webkit-meter-optimum-value {
-  border-radius: 999px;
-  background: var(--art-accent);
-  transition: width 70ms linear;
+.mic__refresh:hover:not(:disabled) {
+  background: var(--art-fill);
+  color: var(--art-fg);
 }
-.microphone-meter::-moz-meter-bar {
-  background: var(--art-accent);
+.mic__refresh:focus-visible {
+  outline: none;
+  box-shadow: var(--art-focus-ring);
 }
-.microphone-playback {
+.mic__refresh [data-spin] {
+  display: grid;
+  animation: art-spin 0.8s linear infinite;
+}
+.mic__opts {
+  position: relative;
+  isolation: isolate;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.mic__track {
+  border-radius: var(--art-radius-md);
+}
+.mic__opt {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-3);
+  padding: var(--art-space-2) var(--art-space-3);
+  border: 0;
+  border-radius: var(--art-radius-md);
+  background: transparent;
+  color: var(--art-fg-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.mic__opt:focus-visible {
+  background: var(--art-fill);
+  color: var(--art-fg);
+}
+.mic__opt[data-current] {
+  color: var(--art-fg);
+}
+.mic__check {
+  flex: none;
+  display: grid;
+  color: var(--art-accent);
+}
+.mic__empty {
+  padding: var(--art-space-2) var(--art-space-3);
+}
+
+/* ---------- проверка ---------- */
+.mic__test {
   width: 100%;
   max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-4);
+}
+.mic__test-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--art-space-3);
+}
+.mic__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--art-space-3);
+  min-width: 0;
+}
+.mic__status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mic__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--art-fg-3);
+}
+.mic__test[data-state="live"] .mic__dot {
+  background: var(--art-danger);
+  box-shadow: 0 0 0 4px rgb(255 59 78 / 0.18);
+  animation: mic-blink 1.2s ease-in-out infinite;
+}
+.mic__test[data-state="ok"] .mic__dot {
+  background: var(--art-success);
+  box-shadow: 0 0 0 4px rgb(47 194 91 / 0.16);
+}
+.mic__test[data-state="warn"] .mic__dot {
+  background: var(--art-warning);
+  box-shadow: 0 0 0 4px rgb(255 176 32 / 0.16);
+}
+@keyframes mic-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.mic__meter {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 var(--art-space-3);
+  border-radius: var(--art-radius-lg);
+  background: var(--art-bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--art-border-subtle);
+}
+.mic__bar {
+  flex: 1;
+  min-height: 3px;
+  max-height: 80%;
+  border-radius: 99px;
+  background: var(--art-fill-active);
+  transition:
+    height 70ms linear,
+    background 0.2s;
+}
+.mic__bar[data-on] {
+  background: var(--art-accent);
+}
+
+/* ---------- прослушивание ---------- */
+.mic__play {
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-3);
+}
+.mic__play-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--art-accent);
+  color: var(--art-accent-ink);
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.mic__play-btn:active {
+  transform: scale(0.94);
+}
+.mic__play-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--art-focus-ring);
+}
+.mic__seek {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  cursor: pointer;
+  outline: none;
+}
+.mic__seek::before {
+  content: "";
+  position: absolute;
+  inset: 8px 0;
+  border-radius: 99px;
+  background: var(--art-fill-active);
+}
+.mic__seek-fill {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--art-accent);
+}
+.mic__seek-knob {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--art-fg);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.mic__seek:focus-visible .mic__seek-knob {
+  box-shadow: var(--art-focus-ring);
+}
+.mic__time {
+  flex: none;
+  font-family: var(--art-font-mono, "IBM Plex Mono", monospace);
+  font-size: var(--art-text-xs);
+  color: var(--art-fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* блоки страницы въезжают анимацией и становятся отдельными слоями: список должен быть поверх соседей */
+.fb:has(.mic__pick) {
+  position: relative;
+  z-index: 2;
 }
