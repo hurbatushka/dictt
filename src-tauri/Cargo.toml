@@ -18,7 +18,7 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-ap
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
-tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "58079749c5b6b7a42b5fba3a7d14f9e65af2baa1" }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "badcc8528b3d6a6c1745328d6ec387589e980f09" }
 cpal = "0.15"
 arboard = "3"
 window-vibrancy = "0.5"
