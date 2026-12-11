@@ -144,6 +144,10 @@ pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
         });
 }
 
+pub fn is_modifier(code: u32) -> bool {
+    modifier_flag(code).is_some()
+}
+
 pub fn family(code: u32) -> u32 {
     match code {
         54 => 55,

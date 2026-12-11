@@ -10,7 +10,7 @@ const read = (): Theme => {
   return v === "light" || v === "dark" ? v : "system";
 };
 
-export function setTheme(t: Theme) {
+function setTheme(t: Theme) {
   localStorage.setItem(KEY, t);
   for (const f of subs) f();
 }

@@ -57,6 +57,34 @@ struct State {
     captured: Vec<u32>,
 }
 
+impl State {
+    /// A key of the hotkey. A single key matches exactly (right Option is not left Option);
+    /// in a combination either side of a modifier counts.
+    fn part_of(&self, code: u32) -> bool {
+        if self.mods.is_empty() {
+            code == self.code
+        } else {
+            family(code) == family(self.code) || self.mods.contains(&family(code))
+        }
+    }
+
+    /// Which key going down can start the hotkey. When every key of a combination is a modifier
+    /// (⌃ + ⌥), the order they are pressed in does not matter; otherwise the main key comes last.
+    fn triggered_by(&self, code: u32) -> bool {
+        if self.mods.is_empty() || !is_modifier(self.code) {
+            code == self.code || (!self.mods.is_empty() && family(code) == family(self.code))
+        } else {
+            self.part_of(code)
+        }
+    }
+
+    fn all_held(&self) -> bool {
+        let fams: HashSet<u32> = self.pressed.iter().map(|c| family(*c)).collect();
+        let main = if self.mods.is_empty() { self.pressed.contains(&self.code) } else { fams.contains(&family(self.code)) };
+        main && self.mods.iter().all(|m| fams.contains(m))
+    }
+}
+
 pub struct Hub {
     st: Mutex<State>,
     out: Box<dyn Fn(Action) + Send + Sync>,
@@ -182,6 +210,10 @@ fn family(code: u32) -> u32 {
     platform::family(code)
 }
 
+fn is_modifier(code: u32) -> bool {
+    platform::is_modifier(code)
+}
+
 fn families(codes: &[u32]) -> Vec<u32> {
     codes.iter().map(|c| family(*c)).collect()
 }
@@ -224,20 +256,16 @@ impl Hub {
                 }
                 return;
             }
-            let held = |st: &State| {
-                let fams: HashSet<u32> = st.pressed.iter().map(|c| family(*c)).collect();
-                st.mods.iter().all(|m| fams.contains(m))
-            };
             if code == ESC && down && st.esc_cancels && st.active && st.code != ESC {
                 Some(Action::Cancel)
-            } else if down && code == st.code {
-                if st.down || !held(&st) {
+            } else if down && st.triggered_by(code) {
+                if st.down || !st.all_held() {
                     None
                 } else {
                     st.down = true;
                     self.on_down(&mut st)
                 }
-            } else if !down && st.down && (code == st.code || st.mods.contains(&family(code))) {
+            } else if !down && st.down && st.part_of(code) {
                 // releasing the main key or any key of the combination ends the press
                 st.down = false;
                 Self::on_up(&mut st)
@@ -314,5 +342,134 @@ impl Hub {
                 None
             }
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    const RCMD: u32 = 54;
+    const LCMD: u32 = 55;
+    const LSHIFT: u32 = 56;
+    const LOPT: u32 = 58;
+    const LCTRL: u32 = 59;
+    const ROPT: u32 = 61;
+    const D: u32 = 2;
+
+    fn hub(code: u32, mods: &[u32]) -> (Arc<Hub>, Arc<Mutex<Vec<Action>>>) {
+        let log: Arc<Mutex<Vec<Action>>> = Default::default();
+        let l = log.clone();
+        let hub = Arc::new(Hub {
+            st: Mutex::new(State {
+                code,
+                mode: Mode::Hold,
+                double_tap: Duration::from_millis(350),
+                esc_cancels: true,
+                down: false,
+                down_at: Instant::now(),
+                generation: 0,
+                last_tap: None,
+                active: false,
+                kind: Kind::None,
+                swallow_up: false,
+                capture: None,
+                mods: families(mods),
+                pressed: HashSet::new(),
+                captured: Vec::new(),
+            }),
+            out: Box::new(move |a| l.lock().unwrap().push(a)),
+        });
+        (hub, log)
+    }
+
+    fn press(h: &Arc<Hub>, keys: &[(u32, bool)]) {
+        for (c, d) in keys {
+            h.key_event(*c, *d);
+            if *d {
+                // hold mode ignores presses shorter than 200 ms
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    fn held_long(h: &Arc<Hub>) {
+        h.st.lock().unwrap().down_at = Instant::now() - Duration::from_millis(400);
+    }
+
+    #[test]
+    fn single_key_is_exact() {
+        let (h, log) = hub(ROPT, &[]);
+        press(&h, &[(LOPT, true), (LOPT, false)]);
+        assert!(log.lock().unwrap().is_empty(), "left Option must not trigger right Option");
+        press(&h, &[(ROPT, true)]);
+        held_long(&h);
+        press(&h, &[(ROPT, false)]);
+        assert_eq!(*log.lock().unwrap(), vec![Action::Start, Action::Stop]);
+    }
+
+    #[test]
+    fn combo_needs_all_keys_and_either_side() {
+        let (h, log) = hub(D, &[LCMD, LSHIFT]);
+        press(&h, &[(D, true), (D, false)]);
+        press(&h, &[(LCMD, true), (D, true), (D, false), (LCMD, false)]);
+        assert!(log.lock().unwrap().is_empty(), "D alone or ⌘D must not trigger ⌘⇧D");
+        press(&h, &[(RCMD, true), (LSHIFT, true), (D, true)]);
+        assert_eq!(*log.lock().unwrap(), vec![Action::Start]);
+        held_long(&h);
+        // releasing a modifier ends the press
+        press(&h, &[(LSHIFT, false)]);
+        assert_eq!(*log.lock().unwrap(), vec![Action::Start, Action::Stop]);
+        press(&h, &[(D, false), (RCMD, false)]);
+        assert_eq!(log.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn modifier_only_combo_in_any_order() {
+        let (h, log) = hub(LOPT, &[LCTRL]);
+        press(&h, &[(LOPT, true), (LCTRL, true)]);
+        assert_eq!(*log.lock().unwrap(), vec![Action::Start]);
+        held_long(&h);
+        press(&h, &[(LOPT, false), (LCTRL, false)]);
+        assert_eq!(*log.lock().unwrap(), vec![Action::Start, Action::Stop]);
+    }
+
+    #[test]
+    fn letter_combo_main_key_must_be_last() {
+        let (h, log) = hub(D, &[LCMD]);
+        press(&h, &[(D, true), (LCMD, true)]);
+        assert!(log.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn capture_takes_keys_until_first_release() {
+        let (h, _) = hub(ROPT, &[]);
+        let (tx, rx) = mpsc::channel();
+        h.st.lock().unwrap().capture = Some(tx);
+        press(&h, &[(LCMD, true), (LSHIFT, true), (D, true), (D, false)]);
+        let k = rx.try_recv().unwrap();
+        assert_eq!((k.code, k.mods.clone()), (D, vec![LCMD, LSHIFT]));
+        assert_eq!(k.label, "⌘ + ⇧ + D");
+        // the rest of the release does not start anything
+        press(&h, &[(LSHIFT, false), (LCMD, false)]);
+    }
+
+    #[test]
+    fn capture_single_key() {
+        let (h, _) = hub(ROPT, &[]);
+        let (tx, rx) = mpsc::channel();
+        h.st.lock().unwrap().capture = Some(tx);
+        press(&h, &[(ROPT, true), (ROPT, false)]);
+        let k = rx.try_recv().unwrap();
+        assert_eq!((k.code, k.mods.len(), k.label.as_str()), (ROPT, 0, "Правый ⌥ Option"));
+    }
+
+    #[test]
+    fn old_settings_without_new_fields_load() {
+        let json = r#"{"hotkey":{"code":61,"label":"Правый ⌥ Option"},"mode":"both","indicator":{"look":"bars"}}"#;
+        let s: Settings = serde_json::from_str(json).expect("parses");
+        assert!(s.hotkey.mods.is_empty());
+        assert!(s.learn);
+        assert_eq!(s.indicator.edge, "aura");
     }
 }

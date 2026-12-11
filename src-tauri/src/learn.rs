@@ -125,7 +125,8 @@ pub fn watch(app: &AppHandle, inserted: String) {
         std::thread::sleep(Duration::from_millis(500));
         let Some(el) = ax::focused() else { return };
         let Some(before) = ax::value(&el) else { return };
-        if !before.contains(&inserted) {
+        // a big document (code editor, long note) would be read again every 0.6 s: skip it
+        if before.len() > 20_000 || !before.contains(&inserted) {
             return;
         }
         let started = Instant::now();

@@ -139,6 +139,10 @@ pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
         });
 }
 
+pub fn is_modifier(code: u32) -> bool {
+    matches!(code, 0xA0..=0xA5 | 0x5B | 0x5C | 0x10..=0x12)
+}
+
 pub fn family(code: u32) -> u32 {
     match code {
         0xA3 => 0xA2,

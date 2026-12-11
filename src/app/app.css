@@ -15,6 +15,7 @@ html[data-route="hud"] {
 }
 html[data-route="hud"],
 html[data-route="hud"] body,
+html[data-route="hud"] .art-root,
 body[data-route="hud"],
 body[data-route="hud"] .art-root {
   background: transparent;

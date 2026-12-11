@@ -62,10 +62,16 @@ export function HotkeyField({
   useEffect(() => {
     if (!waiting || isMac) return;
     keys.current = [];
+    let ctrlAt = -1;
     const onDown = (e: KeyboardEvent) => {
       e.preventDefault();
       const vk = windowsVk(e.code);
-      if (vk !== undefined && !keys.current.includes(vk)) keys.current.push(vk);
+      if (vk === undefined || keys.current.includes(vk)) return;
+      if (vk === 0xa2) ctrlAt = e.timeStamp;
+      // AltGr: Windows sends a fake Left Ctrl right before Right Alt; the hook skips it, so do we
+      if (vk === 0xa5 && e.timeStamp - ctrlAt < 40)
+        keys.current = keys.current.filter((k) => k !== 0xa2);
+      keys.current.push(vk);
     };
     const onUp = (e: KeyboardEvent) => {
       e.preventDefault();

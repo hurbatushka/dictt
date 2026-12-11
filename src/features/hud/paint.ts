@@ -154,18 +154,30 @@ function flowGradient(
 
 type Sides = "all" | "bottom";
 const masks = new Map<string, HTMLCanvasElement>();
-let scratch: HTMLCanvasElement | null = null;
+const scratches = new Map<string, HTMLCanvasElement>();
 
 /**
  * Маска свечения: гауссова тень от рамки за краем холста падает внутрь экрана.
  * Затухание идеально плавное (без ступенек от отдельных обводок); маски кэшируются по размеру.
  */
 function edgeMask(W: number, H: number, r: number, blur: number, sides: Sides) {
-  const q = Math.max(2, Math.round(blur / 3) * 3);
+  // ступени по ~18 %: глазу не видно, а масок мало (каждая — целый холст в памяти)
+  const q = Math.max(
+    2,
+    Math.round(1.18 ** Math.round(Math.log(Math.max(2, blur)) / Math.log(1.18))),
+  );
   const key = `${W}x${H}:${r}:${q}:${sides}`;
   const hit = masks.get(key);
-  if (hit) return hit;
-  if (masks.size > 64) masks.clear();
+  if (hit) {
+    // в конец очереди: давно не нужные маски уходят первыми
+    masks.delete(key);
+    masks.set(key, hit);
+    return hit;
+  }
+  if (masks.size >= 40) {
+    const oldest = masks.keys().next().value;
+    if (oldest !== undefined) masks.delete(oldest);
+  }
   const c = document.createElement("canvas");
   c.width = W;
   c.height = H;
@@ -198,10 +210,15 @@ function glowLayer(
 ) {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
-  if (!scratch) scratch = document.createElement("canvas");
-  if (scratch.width !== W || scratch.height !== H) {
+  // свой рабочий холст на каждый размер: в настройках рядом рисуются превью разных размеров
+  const sk = `${W}x${H}`;
+  let scratch = scratches.get(sk);
+  if (!scratch) {
+    if (scratches.size >= 12) scratches.clear();
+    scratch = document.createElement("canvas");
     scratch.width = W;
     scratch.height = H;
+    scratches.set(sk, scratch);
   }
   const s = scratch.getContext("2d");
   if (!s) return;
@@ -229,7 +246,7 @@ function paintEdge(cells: HTMLElement[], f: Frame) {
   const h = cv.clientHeight;
   if (!w || !h) return;
   // свечение мягкое: холст меньше экрана, браузер плавно растягивает его
-  const k = Math.min(1, 1000 / Math.max(w, h));
+  const k = Math.min(1, 800 / Math.max(w, h));
   if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) {
     cv.width = Math.round(w * k);
     cv.height = Math.round(h * k);
