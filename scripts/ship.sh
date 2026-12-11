@@ -102,34 +102,46 @@ run_of() {
   done
   return 1
 }
-watch() {
-  local id="$1" name="$2"
-  if ! gh run watch "$id" -R "$REPO" --exit-status --interval 20 >/dev/null 2>&1; then
-    gh run view "$id" -R "$REPO" --json jobs -q '.jobs[] | "  \(.name): \(.conclusion)"' || true
-    fail "$name не прошла: https://github.com/$REPO/actions/runs/$id"
-  fi
-}
 
-say "Проверка на Mac и Windows (GitHub, ~8 мин)"
-CHECK=$(run_of Check) || fail "Проверка на GitHub не запустилась"
-watch "$CHECK" "Проверка"
-ok "Mac и Windows: тесты прошли"
-
-say "Сборка, подпись и нотаризация (GitHub, ~25 мин)"
+say "Проверка и сборка одновременно (GitHub, ~25 мин)"
+echo "  релиз собирается скрытым черновиком: пользователи его не увидят, пока всё не пройдёт"
 git tag "$TAG"
 git push -q origin "$TAG"
+CHECK=$(run_of Check) || fail "Проверка на GitHub не запустилась"
 RELEASE=$(run_of Release) || fail "Сборка релиза не запустилась"
-watch "$RELEASE" "Сборка релиза"
-ok "собрано"
+echo "  проверка: https://github.com/$REPO/actions/runs/$CHECK"
+echo "  сборка:   https://github.com/$REPO/actions/runs/$RELEASE"
+# both runs are watched at once; the first failure stops everything
+gh run watch "$CHECK" -R "$REPO" --exit-status --interval 30 >/dev/null 2>&1 & W1=$!
+gh run watch "$RELEASE" -R "$REPO" --exit-status --interval 30 >/dev/null 2>&1 & W2=$!
+CHECK_OK=1; RELEASE_OK=1
+wait $W1 || CHECK_OK=0
+[ "$CHECK_OK" = 1 ] && ok "Mac и Windows: тесты прошли"
+wait $W2 || RELEASE_OK=0
+if [ "$CHECK_OK" = 0 ] || [ "$RELEASE_OK" = 0 ]; then
+  [ "$CHECK_OK" = 0 ] && gh run view "$CHECK" -R "$REPO" --json jobs -q '.jobs[] | "  проверка · \(.name): \(.conclusion)"' || true
+  [ "$RELEASE_OK" = 0 ] && gh run view "$RELEASE" -R "$REPO" --json jobs -q '.jobs[] | "  сборка · \(.name): \(.conclusion)"' || true
+  # a run cancelled by GitHub (no free machine) is not a code problem
+  fail "Не прошло, релиз $TAG остался скрытым черновиком и пользователям не ушёл. Если GitHub просто отменил задачу, перезапустите её по ссылке выше и затем: gh release edit $TAG -R $REPO --draft=false --latest"
+fi
+ok "собрано и подписано"
 
-say "Проверка релиза"
+say "Проверка черновика"
 NEED=("dictt_${NEXT}_aarch64.dmg" "dictt_${NEXT}_x64.dmg" "dictt_${NEXT}_x64-setup.exe"
       "dictt_${NEXT}_x64-offline-setup.exe" "dictt_aarch64.app.tar.gz" "dictt_x64.app.tar.gz" "latest.json")
 HAVE=$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name')
-for f in "${NEED[@]}"; do grep -qxF "$f" <<<"$HAVE" || fail "В релизе нет $f"; done
+for f in "${NEED[@]}"; do grep -qxF "$f" <<<"$HAVE" || fail "В черновике нет $f, релиз не опубликован"; done
 ok "все установщики на месте"
-MANIFEST=$(curl -fsSL "https://github.com/$REPO/releases/latest/download/latest.json") || fail "latest.json не скачивается"
-MANIFEST="$MANIFEST" python3 - "$NEXT" <<'PY' || fail "latest.json неполный"
+
+say "Публикация"
+gh release edit "$TAG" -R "$REPO" --draft=false --latest >/dev/null || fail "Не удалось опубликовать черновик $TAG"
+MANIFEST=""
+for _ in $(seq 1 12); do
+  MANIFEST=$(curl -fsSL "https://github.com/$REPO/releases/latest/download/latest.json" 2>/dev/null || true)
+  grep -q "\"$NEXT\"" <<<"$MANIFEST" && break
+  sleep 5
+done
+MANIFEST="$MANIFEST" python3 - "$NEXT" <<'PY' || fail "Опубликовано, но latest.json неполный: обновление может не прийти"
 import json, os, sys
 d = json.loads(os.environ["MANIFEST"]); want = sys.argv[1]
 need = {"darwin-aarch64", "darwin-x86_64", "windows-x86_64"}

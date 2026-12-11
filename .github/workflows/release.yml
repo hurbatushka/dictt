@@ -1,6 +1,7 @@
 name: Release
 
-# Push a tag like v0.2.0 to build installers for macOS and Windows and publish a GitHub Release.
+# Push a tag like v0.2.0 (or run `ship`) to build installers for macOS and Windows into a draft
+# GitHub Release; `ship` publishes it once the checks and all builds have passed.
 on:
   push:
     tags: ["v*"]
@@ -10,7 +11,37 @@ permissions:
   contents: write
 
 jobs:
+  # One hidden draft release for every job below. Users get it only after `ship` sees the tests
+  # and every build pass and publishes it (gh release edit --draft=false).
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          NOTES: |
+            Скачайте установщик ниже:
+            - **Mac с Apple M1–M4:** `dictt_*_aarch64.dmg`
+            - **Mac с Intel:** `dictt_*_x64.dmg`
+            - **Windows:** `dictt_*_x64-setup.exe`. Если установщик пишет, что не может скачать WebView2, возьмите `dictt_*_x64-offline-setup.exe`: он больше, зато ставится без интернета
+
+            Mac-версия подписана и проверена Apple. При первом запуске macOS попросит разрешения: Универсальный доступ, Мониторинг ввода и микрофон.
+            - **Windows:** в окне SmartScreen «Подробнее → Выполнить в любом случае».
+        run: |
+          set -euo pipefail
+          id=$(gh api "repos/$REPO/releases" --paginate -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f name="dictt $TAG" -f body="$NOTES" \
+              -F draft=true -F prerelease=false -q .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
@@ -100,15 +131,9 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: dictt ${{ github.ref_name }}
-          releaseBody: |
-            Скачайте установщик ниже:
-            - **Mac с Apple M1–M4:** `dictt_*_aarch64.dmg`
-            - **Mac с Intel:** `dictt_*_x64.dmg`
-            - **Windows:** `dictt_*_x64-setup.exe`. Если установщик пишет, что не может скачать WebView2, возьмите `dictt_*_x64-offline-setup.exe`: он больше, зато ставится без интернета
-
-            Mac-версия подписана и проверена Apple. При первом запуске macOS попросит разрешения: Универсальный доступ, Мониторинг ввода и микрофон.
-            - **Windows:** в окне SmartScreen «Подробнее → Выполнить в любом случае».
-          releaseDraft: false
+          # the one draft made by create-release: parallel jobs must not each create their own
+          releaseId: ${{ needs.create-release.outputs.id }}
+          releaseDraft: true
           prerelease: false
           # latest.json is built once at the end (updater-json): parallel jobs and reruns
           # used to overwrite each other's entries
