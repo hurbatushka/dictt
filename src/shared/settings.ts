@@ -1,4 +1,5 @@
-export type Hotkey = { code: number; label: string };
+/** mods — клавиши, которые держат вместе с основной (Ctrl, Shift…); пусто = одна клавиша. */
+export type Hotkey = { code: number; label: string; mods?: number[] };
 export type Mode = "hold" | "tap" | "both";
 export type Position = "bottom" | "top" | "notch" | "island" | "cursor" | "corner";
 /** blob — шар AudioOrb, wave — волна Siri, edge — свечение по краям экрана */
@@ -9,7 +10,7 @@ export type Language = "ru" | "uk" | "en" | "es" | "it" | "pt" | "fa" | "km" | "
 
 export type FullscreenPosition = "same" | "notch" | "island" | "top" | "cursor" | "hidden";
 
-export type EdgeStyle = "aura" | "comet" | "halo" | "mist";
+export type EdgeStyle = "aura" | "comet" | "halo" | "mist" | "neon" | "horizon" | "prism";
 
 export type IndicatorSettings = {
   position: Position;

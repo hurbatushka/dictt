@@ -48,6 +48,9 @@ function Cells({ look, n, edge }: { look: IndicatorSettings["look"]; n: number; 
   );
 }
 
+/** Native glass behind the capsule exists only on macOS; elsewhere the capsule draws it in CSS. */
+const NATIVE_GLASS = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
+
 export function Indicator({ settings, state: given, level, demo = false }: Props) {
   const state = demo ? "listening" : given;
   const { position, look, color, background, opacity } = settings;
@@ -69,7 +72,15 @@ export function Indicator({ settings, state: given, level, demo = false }: Props
         className="ind"
         data-pos={edge ? "edge" : position}
         data-look={look}
-        data-bg={black ? "dark" : look === "blob" || edge ? "none" : background}
+        data-bg={
+          black
+            ? "dark"
+            : look === "blob" || edge
+              ? "none"
+              : background === "glass" && !NATIVE_GLASS && !demo
+                ? "frost"
+                : background
+        }
         data-black={black}
         data-state={state}
         data-exiting={exiting}

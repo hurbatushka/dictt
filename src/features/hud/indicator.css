@@ -37,6 +37,13 @@
   background: rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(14px);
 }
+/* Windows: translucent capsule instead of native glass (acrylic would fill the whole window) */
+.ind[data-bg="frost"] {
+  --off: rgba(255, 255, 255, 0.2);
+  background: rgba(32, 33, 37, calc(0.45 + var(--op) * 0.5));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
 .ind[data-bg="none"] {
   --off: transparent;
 }

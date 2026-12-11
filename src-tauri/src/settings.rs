@@ -6,8 +6,12 @@ use tauri::{AppHandle, Manager};
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Hotkey {
+    /// The main key: the hotkey fires when it goes down while every key of `mods` is held.
     pub code: u32,
     pub label: String,
+    /// Keys held together with `code` (Ctrl, Shift…); empty = a single key.
+    #[serde(default)]
+    pub mods: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -123,6 +127,7 @@ pub fn default_hotkey() -> Hotkey {
     Hotkey {
         code: 61,
         label: "Правый ⌥ Option".into(),
+        mods: vec![],
     }
 }
 
@@ -131,6 +136,7 @@ pub fn default_hotkey() -> Hotkey {
     Hotkey {
         code: 0xA5,
         label: "Правый Alt".into(),
+        mods: vec![],
     }
 }
 

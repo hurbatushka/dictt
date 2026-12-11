@@ -10,6 +10,8 @@ struct TrayState {
     status_text: String,
     update: Option<String>,
     status: Option<MenuItem<tauri::Wry>>,
+    start: Option<MenuItem<tauri::Wry>>,
+    listening: bool,
     ai: Option<CheckMenuItem<tauri::Wry>>,
 }
 
@@ -23,9 +25,26 @@ fn ready_text(app: &AppHandle) -> String {
     format!("Готов · {}", settings::current(app).hotkey.label)
 }
 
+fn start_text(listening: bool) -> &'static str {
+    if listening { "Остановить диктовку" } else { "Начать диктовку" }
+}
+
+/// The «Начать / Остановить диктовку» item follows the dictation, whatever started it.
+pub fn set_listening(listening: bool) {
+    let mut g = TRAY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(st) = g.as_mut()
+        && st.listening != listening
+    {
+        st.listening = listening;
+        if let Some(item) = &st.start {
+            let _ = item.set_text(start_text(listening));
+        }
+    }
+}
+
 fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::Wry>> {
     let status = MenuItem::with_id(app, "status", &st.status_text, false, None::<&str>)?;
-    let start = MenuItem::with_id(app, "start", "Начать диктовку", true, None::<&str>)?;
+    let start = MenuItem::with_id(app, "start", start_text(st.listening), true, None::<&str>)?;
     let ai = CheckMenuItem::with_id(
         app,
         "ai",
@@ -52,6 +71,7 @@ fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::
     }
     menu.append_items(&[&settings_item, &sep2, &quit])?;
     st.status = Some(status);
+    st.start = Some(start);
     st.ai = Some(ai);
     Ok(menu)
 }

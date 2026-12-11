@@ -52,7 +52,7 @@ type Commands = {
   set_settings: { args: { settings: Settings }; ret: Settings };
   capture_hotkey: { args: undefined; ret: Hotkey };
   cancel_hotkey_capture: { args: undefined; ret: undefined };
-  hotkey_from_code: { args: { code: number }; ret: Hotkey };
+  hotkey_from_code: { args: { code: number; mods?: number[] }; ret: Hotkey };
   permissions_status: { args: undefined; ret: Permissions };
   open_permission_settings: { args: { kind: PermissionKind }; ret: undefined };
   open_logs: { args: undefined; ret: undefined };
@@ -151,11 +151,15 @@ const fallbacks: {
     return memory;
   },
   cancel_hotkey_capture: async () => {},
-  hotkey_from_code: async ({ code }) => ({ code, label: `Клавиша ${code}` }),
+  hotkey_from_code: async ({ code, mods }) => ({
+    code,
+    mods,
+    label: [...(mods ?? []), code].map((c) => `Клавиша ${c}`).join(" + "),
+  }),
   clear_ai_context: async () => {},
   capture_hotkey: async () => {
     await sleep(900);
-    return { code: 58, label: "Левый ⌥ Option" };
+    return { code: 2, mods: [55, 56], label: "⌘ + ⇧ + D" };
   },
   permissions_status: async () => ({
     microphone: "granted",
@@ -209,7 +213,7 @@ export const api = {
   captureHotkey: () => invoke("capture_hotkey"),
   clearAiContext: () => invoke("clear_ai_context"),
   cancelHotkeyCapture: () => invoke("cancel_hotkey_capture"),
-  hotkeyFromCode: (code: number) => invoke("hotkey_from_code", { code }),
+  hotkeyFromCode: (code: number, mods?: number[]) => invoke("hotkey_from_code", { code, mods }),
   permissionsStatus: () => invoke("permissions_status"),
   openPermissionSettings: (kind: PermissionKind) => invoke("open_permission_settings", { kind }),
   openLogs: () => invoke("open_logs"),

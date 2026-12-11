@@ -1,4 +1,8 @@
 import "./app/globals";
+
+// окно индикатора: помечаем до первой отрисовки, чтобы оно сразу было прозрачным
+document.documentElement.dataset.route = location.hash.startsWith("#/hud") ? "hud" : "settings";
+
 import "./vendor/direcby/tokens.css";
 import "./vendor/direcby/bundle.css";
 import "./vendor/direcby/bundle.js";

@@ -169,6 +169,7 @@
 
 .looks--edge {
   grid-template-columns: repeat(4, 1fr);
+  row-gap: var(--art-space-3);
   width: 100%;
 }
 .look__screen--wide {

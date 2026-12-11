@@ -3,12 +3,15 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW,
-    TranslateMessage, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, MSG, SetTimer,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN,
+    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 type Callback = Box<dyn Fn(u32, bool) + Send + Sync>;
 static CALLBACK: OnceLock<Callback> = OnceLock::new();
+/// Logged once, so the log shows whether the hook ever gets keys.
+static ALIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
@@ -32,6 +35,9 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
             && super::is_hotkey(info.vkCode)
         {
             mask_menu();
+        }
+        if !ALIVE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            log::info!("keyboard hook: first key received");
         }
         if let (Some(down), Some(cb)) = (down, CALLBACK.get()) {
             cb(info.vkCode, down);
@@ -62,24 +68,96 @@ fn mask_menu() {
     unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
 }
 
+/// Windows 11 throttles background processes (EcoQoS). The low-level hook then answers too
+/// late, and Windows silently removes it: the hotkey worked only while the window was open.
+fn no_throttling() {
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentThread, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+        ProcessPowerThrottling, SetProcessInformation, SetThreadPriority,
+        THREAD_PRIORITY_TIME_CRITICAL,
+    };
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    unsafe {
+        if let Err(e) = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            &state as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        ) {
+            log::warn!("power throttling opt-out failed: {e}");
+        }
+        if let Err(e) = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) {
+            log::warn!("hook thread priority failed: {e}");
+        }
+    }
+}
+
+fn install() -> Option<HHOOK> {
+    let module: HINSTANCE = unsafe { GetModuleHandleW(None) }
+        .map(HINSTANCE::from)
+        .unwrap_or_default();
+    match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), module, 0) } {
+        Ok(h) => Some(h),
+        Err(e) => {
+            log::error!("SetWindowsHookExW failed: {e}");
+            None
+        }
+    }
+}
+
+/// How often the hook is put back: Windows may drop it without telling (timeouts, sleep).
+const REHOOK_MS: u32 = 15_000;
+
 pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
     let _ = CALLBACK.set(Box::new(on_key));
     let _ = std::thread::Builder::new()
         .name("dictt-hotkey".into())
         .spawn(|| unsafe {
-            let module: HINSTANCE = GetModuleHandleW(None)
-                .map(HINSTANCE::from)
-                .unwrap_or_default();
-            if SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), module, 0).is_err() {
-                log::error!("SetWindowsHookExW failed");
-                return;
-            }
+            no_throttling();
+            let mut hook_handle = install();
+            log::info!("keyboard hook installed: {}", hook_handle.is_some());
+            SetTimer(None, 0, REHOOK_MS, None);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_TIMER {
+                    // fresh hook first, then the old one: no gap without a hook
+                    if let Some(new) = install() {
+                        if let Some(old) = hook_handle.replace(new) {
+                            let _ = UnhookWindowsHookEx(old);
+                        }
+                    }
+                    continue;
+                }
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         });
+}
+
+pub fn family(code: u32) -> u32 {
+    match code {
+        0xA3 => 0xA2,
+        0xA1 => 0xA0,
+        0xA5 => 0xA4,
+        0x5C => 0x5B,
+        c => c,
+    }
+}
+
+/// Short name for a key inside a combination: "Ctrl", "Shift", "D".
+pub fn short_label(code: u32) -> String {
+    match family(code) {
+        0xA2 => "Ctrl".into(),
+        0xA0 => "Shift".into(),
+        0xA4 => "Alt".into(),
+        0x5B => "Win".into(),
+        _ => label(code),
+    }
 }
 
 pub fn label(code: u32) -> String {

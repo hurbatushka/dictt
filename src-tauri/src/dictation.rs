@@ -105,6 +105,7 @@ impl Dictation {
             _ => None,
         };
         tray::set_status(&self.app, text);
+        tray::set_listening(st == DState::Listening);
     }
 
     /// Shows an error and schedules the HUD to hide.

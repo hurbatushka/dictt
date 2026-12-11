@@ -6,6 +6,9 @@ const STYLES: { id: EdgeStyle; label: string }[] = [
   { id: "comet", label: "Комета" },
   { id: "halo", label: "Ореол" },
   { id: "mist", label: "Дымка" },
+  { id: "neon", label: "Неон" },
+  { id: "horizon", label: "Горизонт" },
+  { id: "prism", label: "Призма" },
 ];
 
 /** Стили свечения по краям экрана с живым превью. */

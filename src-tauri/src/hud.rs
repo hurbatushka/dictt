@@ -40,7 +40,10 @@ fn island(s: &Settings) -> bool {
 fn apply_background(w: &WebviewWindow, s: &Settings) {
     let (_, h) = window_size(s);
     let own_look = matches!(s.indicator.look.as_str(), "blob" | "edge");
-    let want = if s.indicator.background == Background::Glass && !island(s) && !own_look {
+    // Windows acrylic always fills the whole window rectangle, with square corners:
+    // there the capsule draws a translucent background in CSS instead
+    let native = cfg!(target_os = "macos");
+    let want = if native && s.indicator.background == Background::Glass && !island(s) && !own_look {
         (h * 5.0) as u32
     } else {
         0
@@ -92,6 +95,24 @@ mod glass {
     use tauri::WebviewWindow;
 
     static VIEW: AtomicPtr<AnyObject> = AtomicPtr::new(std::ptr::null_mut());
+
+    /// Makes the glass exactly as big as the window content.
+    pub fn fit(w: &WebviewWindow) {
+        let view = VIEW.load(Ordering::Relaxed);
+        let Ok(ns) = w.ns_window() else { return };
+        if view.is_null() || ns.is_null() {
+            return;
+        }
+        // SAFETY: main thread; both pointers are live AppKit objects.
+        unsafe {
+            let content: *mut AnyObject = msg_send![ns as *mut AnyObject, contentView];
+            if content.is_null() {
+                return;
+            }
+            let bounds: NSRect = msg_send![content, bounds];
+            let _: () = msg_send![view, setFrame: bounds];
+        }
+    }
 
     /// `Some(radius)` shows the glass, `None` hides it. Returns false when unavailable.
     /// Main thread only.
@@ -238,6 +259,30 @@ fn order_front(_w: &WebviewWindow, _high: bool) -> bool {
     false
 }
 
+/// Resizes the window right away. Tauri's `set_size` is queued to the event loop, so the
+/// glass view and the position below would be computed for the old (240x60) window:
+/// the capsule then sat in a big grey rectangle.
+#[cfg(target_os = "macos")]
+fn resize_now(w: &WebviewWindow, ww: f64, wh: f64) {
+    use objc2_app_kit::NSWindow;
+    use objc2_foundation::NSSize;
+    if let Ok(ptr) = w.ns_window()
+        && !ptr.is_null()
+    {
+        // SAFETY: main thread (show_now runs there); the pointer is the live NSWindow.
+        let win = unsafe { &*(ptr as *const NSWindow) };
+        win.setContentSize(NSSize::new(ww, wh));
+        glass::fit(w);
+        return;
+    }
+    let _ = w.set_size(LogicalSize::new(ww, wh));
+}
+
+#[cfg(not(target_os = "macos"))]
+fn resize_now(w: &WebviewWindow, ww: f64, wh: f64) {
+    let _ = w.set_size(LogicalSize::new(ww, wh));
+}
+
 /// AppKit (window level, vibrancy, ordering) must only be touched on the main thread,
 /// otherwise macOS kills the app. `show`/`hide` are called from worker threads.
 pub fn show(app: &AppHandle) {
@@ -285,7 +330,7 @@ fn show_now(app: &AppHandle) {
         cover_monitor(app, &w);
     } else {
         let (ww, wh) = window_size(&s);
-        let _ = w.set_size(LogicalSize::new(ww, wh));
+        resize_now(&w, ww, wh);
         apply_background(&w, &s);
         position(app, &w, &s);
     }

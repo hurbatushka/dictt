@@ -56,23 +56,43 @@ export function HotkeyField({
   };
 
   // Windows: the settings window also listens, in case the system hook misses the key.
+  // Keys are collected while held; the combination is taken on the first release.
+  const keys = useRef<number[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: finish reads refs only, re-subscribing per render is not needed
   useEffect(() => {
     if (!waiting || isMac) return;
-    const onKey = (e: KeyboardEvent) => {
-      const vk = windowsVk(e.code);
+    keys.current = [];
+    const onDown = (e: KeyboardEvent) => {
       e.preventDefault();
-      if (vk === undefined || done.current) return;
-      api.cancelHotkeyCapture();
-      api.hotkeyFromCode(vk).then(finish, () => finish(null));
+      const vk = windowsVk(e.code);
+      if (vk !== undefined && !keys.current.includes(vk)) keys.current.push(vk);
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  });
+    const onUp = (e: KeyboardEvent) => {
+      e.preventDefault();
+      if (done.current || keys.current.length === 0) return;
+      const all = keys.current;
+      keys.current = [];
+      api.cancelHotkeyCapture();
+      api.hotkeyFromCode(all[all.length - 1], all.slice(0, -1)).then(finish, () => finish(null));
+    };
+    window.addEventListener("keydown", onDown, true);
+    window.addEventListener("keyup", onUp, true);
+    return () => {
+      window.removeEventListener("keydown", onDown, true);
+      window.removeEventListener("keyup", onUp, true);
+    };
+  }, [waiting]);
 
   return (
     <FieldBlock
       label="Горячая клавиша"
-      hint={missed ? "Не поймал нажатие. Нажми на поле и сразу нажми нужную клавишу." : undefined}
+      hint={
+        missed
+          ? "Не поймал нажатие. Нажми на поле и сразу нажми нужную клавишу."
+          : waiting
+            ? "Одна клавиша или сочетание: зажми все клавиши вместе и отпусти."
+            : undefined
+      }
     >
       <button
         type="button"
@@ -81,7 +101,7 @@ export function HotkeyField({
         disabled={waiting}
         onClick={capture}
       >
-        {waiting ? "Нажми клавишу…" : hotkey.label}
+        {waiting ? "Нажми клавишу или сочетание…" : hotkey.label}
       </button>
     </FieldBlock>
   );

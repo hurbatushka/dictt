@@ -144,6 +144,31 @@ pub fn spawn(on_key: impl Fn(u32, bool) + Send + Sync + 'static) {
         });
 }
 
+pub fn family(code: u32) -> u32 {
+    match code {
+        54 => 55,
+        61 => 58,
+        60 => 56,
+        62 => 59,
+        c => c,
+    }
+}
+
+/// Short name for a key inside a combination: "⌘", "⌥", "D".
+pub fn short_label(code: u32) -> String {
+    match family(code) {
+        55 => "⌘".into(),
+        58 => "⌥".into(),
+        56 => "⇧".into(),
+        59 => "⌃".into(),
+        63 => "fn".into(),
+        _ => {
+            let l = label(code);
+            l.strip_prefix("Клавиша ").map(str::to_string).unwrap_or(l)
+        }
+    }
+}
+
 pub fn label(code: u32) -> String {
     let s = match code {
         61 => "Правый ⌥ Option",

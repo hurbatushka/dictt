@@ -131,6 +131,7 @@ function paintWave(cells: HTMLElement[], f: Frame) {
 }
 
 const EDGE_PALETTE = ["255, 77, 141", "167, 123, 255", "90, 216, 255", "255, 196, 61"];
+const SPECTRUM = ["255, 59, 78", "255, 196, 61", "47, 194, 91", "61, 160, 255", "157, 92, 255"];
 
 /** Многоцветный конический градиент вокруг центра экрана; яркость участков плывёт во времени. */
 function flowGradient(
@@ -145,43 +146,81 @@ function flowGradient(
   const g = ctx.createConicGradient(angle, W / 2, H / 2);
   const n = colors.length;
   for (let i = 0; i <= n; i++) {
-    const a = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.6 + i * 1.9 + phase));
+    const a = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(t * 0.6 + i * 1.9 + phase));
     g.addColorStop(i / n, `rgba(${colors[i % n]}, ${a.toFixed(3)})`);
   }
   return g;
 }
 
+type Sides = "all" | "bottom";
+const masks = new Map<string, HTMLCanvasElement>();
+let scratch: HTMLCanvasElement | null = null;
+
 /**
- * Мягкое свечение контура внутрь экрана: несколько проходов одной линии,
- * от широкого и прозрачного к узкому и яркому. Получается плавное затухание без «бусин».
+ * Маска свечения: гауссова тень от рамки за краем холста падает внутрь экрана.
+ * Затухание идеально плавное (без ступенек от отдельных обводок); маски кэшируются по размеру.
  */
-function glowStroke(
-  ctx: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  r: number,
-  style: string | CanvasGradient,
-  width: number,
-  alpha: number,
-  passes = 6,
-) {
-  ctx.strokeStyle = style;
-  for (let i = 0; i < passes; i++) {
-    const k = 1 - i / passes; // 1 → широко
-    ctx.globalAlpha = Math.min(1, alpha * (0.25 + 0.75 * (1 - k) ** 1.5) * (4 / passes));
-    // линия идёт по самому краю: внутрь экрана видна половина её толщины
-    ctx.lineWidth = Math.max(1, width * 2 * k);
-    ctx.beginPath();
-    ctx.roundRect(0, 0, W, H, r);
-    ctx.stroke();
+function edgeMask(W: number, H: number, r: number, blur: number, sides: Sides) {
+  const q = Math.max(2, Math.round(blur / 3) * 3);
+  const key = `${W}x${H}:${r}:${q}:${sides}`;
+  const hit = masks.get(key);
+  if (hit) return hit;
+  if (masks.size > 64) masks.clear();
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const x = c.getContext("2d");
+  if (!x) return c;
+  const pad = q * 4 + 10;
+  x.shadowColor = "#fff";
+  x.shadowBlur = q;
+  x.fillStyle = "#fff";
+  x.beginPath();
+  if (sides === "bottom") {
+    x.rect(-pad, H, W + pad * 2, pad);
+  } else {
+    x.rect(-pad, -pad, W + pad * 2, H + pad * 2);
+    x.roundRect(0, 0, W, H, r);
   }
+  // дважды: у одной тени на самом краю только половина яркости
+  x.fill("evenodd");
+  x.fill("evenodd");
+  masks.set(key, c);
+  return c;
+}
+
+/** Слой свечения: маска, окрашенная градиентом, добавляется к картинке со светом («lighter»). */
+function glowLayer(
+  ctx: CanvasRenderingContext2D,
+  mask: HTMLCanvasElement,
+  fill: string | CanvasGradient,
+  alpha: number,
+) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  if (!scratch) scratch = document.createElement("canvas");
+  if (scratch.width !== W || scratch.height !== H) {
+    scratch.width = W;
+    scratch.height = H;
+  }
+  const s = scratch.getContext("2d");
+  if (!s) return;
+  s.globalCompositeOperation = "copy";
+  s.drawImage(mask, 0, 0);
+  s.globalCompositeOperation = "source-in";
+  s.fillStyle = fill;
+  s.fillRect(0, 0, W, H);
+  ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+  ctx.drawImage(scratch, 0, 0);
   ctx.globalAlpha = 1;
 }
 
 /**
- * Свечение по краям экрана. Четыре стиля (data-style на холсте):
- * aura — переливающийся многоцветный контур, comet — световой хвост бежит по контуру,
- * halo — ровный ореол выбранного цвета дышит с голосом, mist — широкая пастельная дымка.
+ * Свечение по краям экрана. Стили (data-style на холсте):
+ * aura — переливающийся многоцветный контур, comet — световые хвосты бегут по контуру,
+ * halo — ровный ореол выбранного цвета, mist — широкая пастельная дымка,
+ * neon — тонкая яркая неоновая линия, horizon — зарево только снизу, растёт с голосом,
+ * prism — быстро вращающийся спектр.
  */
 function paintEdge(cells: HTMLElement[], f: Frame) {
   const cv = cells[0] as HTMLCanvasElement | undefined;
@@ -189,8 +228,8 @@ function paintEdge(cells: HTMLElement[], f: Frame) {
   const w = cv.clientWidth;
   const h = cv.clientHeight;
   if (!w || !h) return;
-  // свечение мягкое, полного разрешения не нужно: экономим на огромном холсте
-  const k = Math.min(1, 1400 / Math.max(w, h));
+  // свечение мягкое: холст меньше экрана, браузер плавно растягивает его
+  const k = Math.min(1, 1000 / Math.max(w, h));
   if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) {
     cv.width = Math.round(w * k);
     cv.height = Math.round(h * k);
@@ -199,9 +238,9 @@ function paintEdge(cells: HTMLElement[], f: Frame) {
   if (!ctx) return;
   const W = cv.width;
   const H = cv.height;
+  ctx.globalCompositeOperation = "source-over";
   ctx.clearRect(0, 0, W, H);
   ctx.globalCompositeOperation = "lighter";
-  ctx.lineJoin = "round";
 
   let energy = 0.2;
   if (f.state === "listening") energy = 0.25 + 0.75 * clamp(f.level * 1.6);
@@ -213,45 +252,62 @@ function paintEdge(cells: HTMLElement[], f: Frame) {
 
   const base = getComputedStyle(cv).getPropertyValue("--c").trim() || "255, 255, 255";
   const size = Math.min(W, H);
-  const r = Math.max(6, size * 0.025);
+  const r = Math.max(4, size * 0.02);
   const t = f.reduced ? 0 : f.t;
   const style = cv.dataset.style ?? "aura";
+  const mask = (blur: number, sides: Sides = "all") => edgeMask(W, H, r, blur, sides);
+  const cols = [base, ...EDGE_PALETTE];
 
   if (style === "halo") {
     const breath = 0.85 + 0.15 * Math.sin(t * 1.4);
-    glowStroke(ctx, W, H, r, `rgb(${base})`, size * (0.035 + 0.1 * e) * breath, 0.35 + 0.5 * e, 8);
-    glowStroke(ctx, W, H, r, `rgb(${base})`, Math.max(1, size * 0.004), 0.5 + 0.4 * e, 1);
+    glowLayer(ctx, mask(size * (0.04 + 0.1 * e) * breath), `rgb(${base})`, 0.55 + 0.45 * e);
+    glowLayer(ctx, mask(size * 0.012), `rgb(${base})`, 0.35 + 0.3 * e);
   } else if (style === "comet") {
     // фаза копится, чтобы скорость менялась плавно вместе с голосом
     const dt = Math.min(0.05, Math.max(0, f.t - Number(cv.dataset.t ?? f.t)));
     cv.dataset.t = String(f.t);
-    const ph = (Number(cv.dataset.ph ?? 0) + dt * (0.5 + 2.6 * e)) % (Math.PI * 2);
-    cv.dataset.ph = String(f.reduced ? 0 : ph);
+    const ph = f.reduced ? 0 : (Number(cv.dataset.ph ?? 0) + dt * (0.5 + 2.6 * e)) % (Math.PI * 2);
+    cv.dataset.ph = String(ph);
     const tail = 0.18 + 0.22 * e;
     const g = ctx.createConicGradient(ph, W / 2, H / 2);
     for (const off of [0, 0.5]) {
       g.addColorStop(off, `rgba(${base}, 0)`);
-      g.addColorStop(off + tail * 0.6, `rgba(${EDGE_PALETTE[2]}, 0.35)`);
+      g.addColorStop(off + tail * 0.6, `rgba(${EDGE_PALETTE[2]}, 0.4)`);
       g.addColorStop(off + tail, `rgba(${base}, 1)`);
-      g.addColorStop(Math.min(off + tail + 0.004, off + 0.5), `rgba(${base}, 0)`);
+      g.addColorStop(Math.min(off + tail + 0.01, off + 0.5), `rgba(${base}, 0)`);
     }
-    glowStroke(ctx, W, H, r, `rgb(${base})`, Math.max(1, size * 0.004), 0.12 + 0.1 * e, 1);
-    glowStroke(ctx, W, H, r, g, size * (0.03 + 0.07 * e), 0.6 + 0.4 * e, 7);
-    glowStroke(ctx, W, H, r, g, Math.max(1.2, size * 0.006), 1, 1);
+    glowLayer(ctx, mask(size * 0.015), `rgb(${base})`, 0.12 + 0.1 * e);
+    glowLayer(ctx, mask(size * (0.03 + 0.06 * e)), g, 0.8 + 0.2 * e);
+    glowLayer(ctx, mask(size * 0.01), g, 1);
   } else if (style === "mist") {
-    const cols = [base, ...EDGE_PALETTE];
     const g1 = flowGradient(ctx, W, H, t * 0.12, cols, t, 0);
     const g2 = flowGradient(ctx, W, H, -t * 0.09 + 2, cols.slice().reverse(), t, 2.4);
-    glowStroke(ctx, W, H, r, g1, size * (0.09 + 0.16 * e), 0.3 + 0.35 * e, 8);
-    glowStroke(ctx, W, H, r, g2, size * (0.06 + 0.12 * e), 0.2 + 0.3 * e, 6);
+    glowLayer(ctx, mask(size * (0.12 + 0.16 * e)), g1, 0.45 + 0.35 * e);
+    glowLayer(ctx, mask(size * (0.07 + 0.1 * e)), g2, 0.3 + 0.3 * e);
+  } else if (style === "neon") {
+    const flicker = f.reduced ? 1 : 0.92 + 0.08 * Math.sin(t * 9) * Math.sin(t * 2.3);
+    glowLayer(ctx, mask(size * 0.006), `rgb(${base})`, flicker);
+    glowLayer(ctx, mask(size * 0.006), `rgb(${base})`, flicker);
+    glowLayer(ctx, mask(size * (0.025 + 0.05 * e)), `rgb(${EDGE_PALETTE[0]})`, 0.4 + 0.5 * e);
+  } else if (style === "horizon") {
+    const g = ctx.createLinearGradient(0, 0, W, 0);
+    const n = cols.length;
+    for (let i = 0; i <= n; i++) {
+      const a = 0.6 + 0.4 * Math.sin(t * 0.8 + i * 1.7);
+      g.addColorStop(i / n, `rgba(${cols[(i + Math.floor(t * 0.2)) % n]}, ${a.toFixed(3)})`);
+    }
+    glowLayer(ctx, mask(size * (0.08 + 0.3 * e), "bottom"), g, 0.6 + 0.4 * e);
+    glowLayer(ctx, mask(size * 0.02, "bottom"), `rgb(${base})`, 0.3 + 0.4 * e);
+  } else if (style === "prism") {
+    const g = flowGradient(ctx, W, H, t * 1.1, SPECTRUM, t, 0);
+    glowLayer(ctx, mask(size * (0.04 + 0.08 * e)), g, 0.7 + 0.3 * e);
+    glowLayer(ctx, mask(size * 0.012), g, 0.9);
   } else {
-    const cols = [base, ...EDGE_PALETTE];
     const g1 = flowGradient(ctx, W, H, t * 0.35, cols, t, 0);
     const g2 = flowGradient(ctx, W, H, -t * 0.22 + 1.3, cols.slice(1).concat(base), t, 3.1);
-    glowStroke(ctx, W, H, r, g1, size * (0.04 + 0.09 * e), 0.4 + 0.5 * e, 7);
-    glowStroke(ctx, W, H, r, g2, size * (0.025 + 0.06 * e), 0.25 + 0.35 * e, 5);
-    // тонкая яркая кромка
-    glowStroke(ctx, W, H, r, g1, Math.max(1.2, size * 0.005), 0.8 + 0.2 * e, 1);
+    glowLayer(ctx, mask(size * (0.05 + 0.1 * e)), g1, 0.6 + 0.4 * e);
+    glowLayer(ctx, mask(size * (0.025 + 0.04 * e)), g2, 0.45 + 0.35 * e);
+    glowLayer(ctx, mask(size * 0.01), g1, 0.8);
   }
 }
 

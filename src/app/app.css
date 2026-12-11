@@ -8,6 +8,13 @@ body {
   overflow: hidden;
   user-select: none;
 }
+/* Окно индикатора прозрачное. color-scheme: dark (из Direcby) заставляет WebView2 и WebKit
+   заливать «пустой» фон окна тёмным: получался серый прямоугольник вокруг капсулы. */
+html[data-route="hud"] {
+  color-scheme: normal;
+}
+html[data-route="hud"],
+html[data-route="hud"] body,
 body[data-route="hud"],
 body[data-route="hud"] .art-root {
   background: transparent;

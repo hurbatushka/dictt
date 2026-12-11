@@ -1,5 +1,6 @@
 //! Global hotkey: platform listener thread -> hold / double-tap state machine -> `Action`s.
 use crate::settings::{Hotkey, Mode, Settings};
+use std::collections::HashSet;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -48,6 +49,12 @@ struct State {
     kind: Kind,
     swallow_up: bool,
     capture: Option<Sender<Hotkey>>,
+    /// Modifier families the main key needs (see `family`).
+    mods: Vec<u32>,
+    /// Keys held right now.
+    pressed: HashSet<u32>,
+    /// Keys pressed during a capture, in order.
+    captured: Vec<u32>,
 }
 
 pub struct Hub {
@@ -80,6 +87,9 @@ pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) 
             kind: Kind::None,
             swallow_up: false,
             capture: None,
+            mods: families(&settings.hotkey.mods),
+            pressed: HashSet::new(),
+            captured: Vec::new(),
         }),
         out: Box::new(out),
     });
@@ -108,6 +118,7 @@ pub fn configure(s: &Settings) {
         && let Ok(mut st) = h.st.lock()
     {
         st.code = s.hotkey.code;
+        st.mods = families(&s.hotkey.mods);
         st.mode = s.mode;
         st.double_tap = Duration::from_millis(s.double_tap_ms as u64);
         st.esc_cancels = s.esc_cancels;
@@ -134,7 +145,11 @@ pub fn set_active(active: bool) {
 pub fn capture(timeout: Duration) -> Result<Hotkey, String> {
     let hub = HUB.get().ok_or("hotkey listener is not running")?;
     let (tx, rx) = mpsc::channel();
-    hub.st.lock().map_err(|e| e.to_string())?.capture = Some(tx);
+    {
+        let mut st = hub.st.lock().map_err(|e| e.to_string())?;
+        st.capture = Some(tx);
+        st.captured.clear();
+    }
     log::info!("hotkey capture: waiting for a key");
     let r = rx
         .recv_timeout(timeout)
@@ -162,33 +177,68 @@ pub fn label(code: u32) -> String {
     platform::label(code)
 }
 
+/// Left and right variants of a modifier count as the same key in a combination.
+fn family(code: u32) -> u32 {
+    platform::family(code)
+}
+
+fn families(codes: &[u32]) -> Vec<u32> {
+    codes.iter().map(|c| family(*c)).collect()
+}
+
+/// A hotkey from keys pressed together: the last one is the main key, the rest are held with it.
+pub fn from_codes(codes: &[u32]) -> Hotkey {
+    let (code, mods) = codes.split_last().map(|(c, m)| (*c, m.to_vec())).unwrap_or((0, vec![]));
+    let label = if mods.is_empty() {
+        label(code)
+    } else {
+        mods.iter()
+            .chain(std::iter::once(&code))
+            .map(|c| platform::short_label(*c))
+            .collect::<Vec<_>>()
+            .join(" + ")
+    };
+    Hotkey { code, label, mods }
+}
+
 impl Hub {
     fn key_event(self: &Arc<Self>, code: u32, down: bool) {
         let action = {
             let Ok(mut st) = self.st.lock() else { return };
             if down {
-                if let Some(tx) = st.capture.take() {
-                    let _ = tx.send(Hotkey {
-                        code,
-                        label: label(code),
-                    });
-                    return;
+                st.pressed.insert(code);
+            } else {
+                st.pressed.remove(&code);
+            }
+            // capture: collect keys while they go down, finish on the first release
+            if st.capture.is_some() {
+                if down {
+                    if !st.captured.contains(&code) {
+                        st.captured.push(code);
+                    }
+                } else if !st.captured.is_empty()
+                    && let Some(tx) = st.capture.take()
+                {
+                    let keys = std::mem::take(&mut st.captured);
+                    let _ = tx.send(from_codes(&keys));
                 }
-            } else if st.capture.is_some() {
                 return;
             }
+            let held = |st: &State| {
+                let fams: HashSet<u32> = st.pressed.iter().map(|c| family(*c)).collect();
+                st.mods.iter().all(|m| fams.contains(m))
+            };
             if code == ESC && down && st.esc_cancels && st.active && st.code != ESC {
                 Some(Action::Cancel)
-            } else if code != st.code {
-                None
-            } else if down {
-                if st.down {
+            } else if down && code == st.code {
+                if st.down || !held(&st) {
                     None
                 } else {
                     st.down = true;
                     self.on_down(&mut st)
                 }
-            } else if st.down {
+            } else if !down && st.down && (code == st.code || st.mods.contains(&family(code))) {
+                // releasing the main key or any key of the combination ends the press
                 st.down = false;
                 Self::on_up(&mut st)
             } else {

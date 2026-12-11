@@ -75,12 +75,11 @@ pub fn cancel_hotkey_capture() {
 
 /// Builds a hotkey from a platform key code caught by the settings window.
 #[tauri::command]
-pub fn hotkey_from_code(code: u32) -> Hotkey {
-    log::info!("hotkey capture: window caught code {code}");
-    Hotkey {
-        code,
-        label: hotkey::label(code),
-    }
+pub fn hotkey_from_code(code: u32, mods: Option<Vec<u32>>) -> Hotkey {
+    let mut keys = mods.unwrap_or_default();
+    keys.push(code);
+    log::info!("hotkey capture: window caught codes {keys:?}");
+    hotkey::from_codes(&keys)
 }
 
 #[tauri::command]
