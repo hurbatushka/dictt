@@ -27,6 +27,13 @@ export type UpdateInfo = {
 export type AiTestResult = { ok: boolean; ms: number; sample?: string; message?: string };
 
 export type HistoryEntry = { id: number; at: number; text: string };
+export type Microphone = { id: string; name: string };
+export type MicrophoneTestResult = {
+  hasSignal: boolean;
+  receivedAudio: boolean;
+  cancelled: boolean;
+  wavBase64: string;
+};
 
 export type SpeechModel = {
   name: string;
@@ -37,6 +44,9 @@ export type SpeechModel = {
 };
 
 type Commands = {
+  list_microphones: { args: undefined; ret: Microphone[] };
+  test_microphone: { args: { microphone: string; testId: string }; ret: MicrophoneTestResult };
+  stop_microphone_test: { args: { testId: string }; ret: undefined };
   get_history: { args: undefined; ret: HistoryEntry[] };
   delete_history_item: { args: { id: number }; ret: undefined };
   clear_history: { args: undefined; ret: undefined };
@@ -66,6 +76,7 @@ type Commands = {
 };
 
 export type Events = {
+  "microphone://test-level": { testId: string; level: number };
   "dictation://state": { state: DictationState; message?: string };
   "dictation://level": { level: number };
   "dictation://partial": { text: string };
@@ -126,6 +137,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const fallbacks: {
   [K in keyof Commands]: (args: Commands[K]["args"]) => Promise<Commands[K]["ret"]>;
 } = {
+  list_microphones: async () => [],
+  test_microphone: async () => {
+    throw new Error("Проверка микрофона доступна в приложении dictt.");
+  },
+  stop_microphone_test: async () => {},
   get_history: async () => historyMemory,
   delete_history_item: async (a) => {
     historyMemory = historyMemory.filter((e) => e.id !== a?.id);
@@ -217,6 +233,10 @@ export async function getAppVersion(): Promise<string> {
 }
 
 export const api = {
+  listMicrophones: () => invoke("list_microphones"),
+  testMicrophone: (microphone: string, testId: string) =>
+    invoke("test_microphone", { microphone, testId }),
+  stopMicrophoneTest: (testId: string) => invoke("stop_microphone_test", { testId }),
   getSettings: () => invoke("get_settings"),
   speechModels: () => invoke("speech_models"),
   answerSuggestion: (accept: boolean, from: string, to: string) =>

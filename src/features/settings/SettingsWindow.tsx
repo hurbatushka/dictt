@@ -1,12 +1,15 @@
 import { type ReactNode, useState } from "react";
 import { useApplyTheme } from "../../app/theme";
+import { api } from "../../shared/api";
 import {
+  Button,
   IconClock,
   IconInfo,
   IconPencil,
   IconScreen,
   IconSliders,
   IconWand,
+  Notice,
   Sidebar,
   SideGroup,
   SideItem,
@@ -21,15 +24,18 @@ import { GeneralSection } from "./general/GeneralSection";
 import { HistorySection } from "./history/HistorySection";
 import { useHistory } from "./history/useHistory";
 import { IndicatorSection } from "./indicator/IndicatorSection";
+import { MicrophoneIcon, MicrophoneSection } from "./microphone/MicrophoneSection";
 import type { SectionProps } from "./Section";
+import { useDictationError } from "./useDictationError";
 import "./settings.css";
 
 const COLLAPSED_KEY = "dictt.sidebar.collapsed";
 
-type Id = "general" | "indicator" | "ai" | "history" | "dictionary" | "about";
+type Id = "general" | "indicator" | "microphone" | "ai" | "history" | "dictionary" | "about";
 
 export function SettingsWindow() {
   const { settings, update } = useSettings();
+  const dictationError = useDictationError();
   const updater = useUpdater();
   const history = useHistory();
   useApplyTheme();
@@ -66,6 +72,7 @@ export function SettingsWindow() {
         <SideGroup title="Диктовка">
           {item("general", "Основное", <IconSliders />)}
           {item("indicator", "Индикатор", <IconScreen />)}
+          {item("microphone", "Микрофон", <MicrophoneIcon />)}
         </SideGroup>
         <SideGroup title="Текст">
           {item(
@@ -91,8 +98,23 @@ export function SettingsWindow() {
         </SideGroup>
       </Sidebar>
       <main className="settings__main" key={active}>
+        {dictationError && (
+          <div role="alert">
+            <Notice
+              icon={<IconInfo />}
+              title="Ошибка диктовки"
+              description={dictationError}
+              action={
+                <Button variant="secondary" size="sm" onClick={() => api.openLogs()}>
+                  Открыть журнал
+                </Button>
+              }
+            />
+          </div>
+        )}
         {active === "general" && <GeneralSection {...props} />}
         {active === "indicator" && <IndicatorSection {...props} />}
+        {active === "microphone" && <MicrophoneSection {...props} />}
         {active === "ai" && <AiSection {...props} />}
         {active === "history" && <HistorySection {...props} history={history} />}
         {active === "dictionary" && <DictionarySection {...props} />}

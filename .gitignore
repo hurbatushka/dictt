@@ -7,3 +7,4 @@ models/*.tzf
 models/*.onnx
 models/*.gz
 .claude/
+.local-diagnostics/

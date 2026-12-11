@@ -1,5 +1,5 @@
 use crate::settings::{self, Hotkey, Settings, SettingsState};
-use crate::{ai, asr, dictation, history, hotkey, insert, permissions, tray, updater};
+use crate::{ai, asr, audio, dictation, history, hotkey, insert, permissions, tray, updater};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -65,6 +65,27 @@ pub async fn capture_hotkey() -> Result<Hotkey, String> {
     tauri::async_runtime::spawn_blocking(|| hotkey::capture(Duration::from_secs(10)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Enumerate audio input devices off the window thread.
+#[tauri::command]
+pub async fn list_microphones() -> Result<Vec<audio::Microphone>, String> {
+    blocking(audio::microphones).await?
+}
+
+#[tauri::command]
+pub async fn test_microphone(app: AppHandle, microphone: String, test_id: String) -> Result<audio::MicrophoneTestResult, String> {
+    if !dictation::get(&app).is_idle() { return Err("Сначала завершите текущую диктовку.".into()); }
+    let test = audio::MicrophoneTest::begin(test_id.clone())?;
+    let event_id = test_id.clone();
+    blocking(move || audio::test_microphone(&microphone, test, move |level| {
+        let _ = app.emit_to("settings", "microphone://test-level", serde_json::json!({ "testId": event_id, "level": level }));
+    })).await?
+}
+
+#[tauri::command]
+pub fn stop_microphone_test(test_id: String) {
+    audio::stop_microphone_test(&test_id);
 }
 
 /// Ends a capture early: the settings window caught the key itself.

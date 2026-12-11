@@ -90,6 +90,8 @@ pub struct Settings {
     pub show_in_dock: bool,
     pub indicator: Indicator,
     pub language: String,
+    /// Empty selects the system default input device.
+    pub microphone: String,
     /// Offer a dictionary entry when the user corrects a word after insertion.
     pub learn: bool,
     pub dictionary: Vec<DictEntry>,
@@ -114,6 +116,7 @@ impl Default for Settings {
             show_in_dock: false,
             indicator: Indicator::default(),
             language: "ru".into(),
+            microphone: String::new(),
             learn: true,
             dictionary: vec![],
             auto_update: true,
