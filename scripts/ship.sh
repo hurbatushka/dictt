@@ -30,8 +30,18 @@ gh auth status >/dev/null 2>&1 || fail "gh не вошёл в GitHub: gh auth lo
 [ "$(git branch --show-current)" = "main" ] || fail "Нужна ветка main"
 
 say "Свежая версия с GitHub"
-git pull -q --ff-only origin main || fail "Не удалось подтянуть main: есть расхождения, нужно разобраться вручную"
-ok "main актуальна"
+DIRTY=$(git status --porcelain)
+[ -n "$DIRTY" ] && echo "  несохранённые правки войдут в выпуск:" && sed 's/^/    /' <<<"$DIRTY"
+# правки откладываются на время подтягивания и возвращаются обратно
+if ! git pull -q --ff-only --autostash origin main; then
+  git stash list | grep -q autostash && echo "  ваши правки целы: git stash list → git stash pop"
+  fail "Не удалось подтянуть main: на GitHub изменены те же места, что и у вас. Нужно разобраться вручную"
+fi
+ok "main актуальна, правки на месте"
+
+# секреты не должны попасть в публичный репозиторий
+SECRETS=$(git status --porcelain --untracked-files=all | cut -c4- | grep -Ei '(^|/)\.env|\.(pem|key|p12|p8|cer|keystore)$|secret|credential|password' || true)
+[ -n "$SECRETS" ] && { sed 's/^/    /' <<<"$SECRETS"; fail "Похоже на ключи или пароли: уберите эти файлы или добавьте их в .gitignore"; }
 
 CUR=$(python3 -c 'import json;print(json.load(open("package.json"))["version"])')
 NEXT=$(python3 - "$CUR" "$ARG" <<'PY'
