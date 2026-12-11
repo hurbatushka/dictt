@@ -166,9 +166,11 @@ pub fn has_key(provider: Provider) -> bool {
 
 static MODELS: Mutex<Option<HashMap<&'static str, Vec<String>>>> = Mutex::new(None);
 
+/// Only local servers take a custom address. A cloud service always goes to its own: an address
+/// typed for Ollama must never receive, say, the OpenAI key after switching services.
 fn base_url(ai: &AiSettings) -> String {
     let u = ai.base_url.trim().trim_end_matches('/');
-    if u.is_empty() {
+    if u.is_empty() || ai.provider.needs_key() {
         ai.provider.default_url().to_string()
     } else {
         u.to_string()
@@ -306,9 +308,78 @@ fn resolve_model(ai: &AiSettings) -> Result<String, String> {
         Some(l) => l,
         None => list_models(ai)?,
     };
-    list.into_iter()
-        .next()
-        .ok_or_else(|| "Модель не найдена".to_string())
+    pick_default(ai.provider, &list).ok_or_else(|| "Выберите модель в настройках ИИ".to_string())
+}
+
+/// «Автоматически»: a small fast model of the service, not the first id in alphabetical order
+/// (on OpenRouter that is a random, possibly expensive model). Local servers run what the user
+/// installed, so there the first model is fine.
+fn pick_default(p: Provider, list: &[String]) -> Option<String> {
+    let prefer: &[&str] = match p {
+        Provider::Openai => &["gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini", "-mini"],
+        Provider::Gemini => &["flash-lite", "flash"],
+        Provider::Groq => &["llama-3.1-8b-instant", "instant", "8b"],
+        Provider::Openrouter => &[
+            "anthropic/claude-haiku",
+            "google/gemini-2.5-flash",
+            "openai/gpt-4o-mini",
+            "haiku",
+            "flash",
+            "-mini",
+        ],
+        Provider::Anthropic => &["haiku"],
+        Provider::Ollama | Provider::Lmstudio => &[],
+    };
+    // speech, image, embedding and other special models cannot edit text
+    const SKIP: [&str; 12] = [
+        "audio", "realtime", "tts", "transcribe", "whisper", "image", "embed", "search", "guard",
+        "vision", "preview", ":free",
+    ];
+    let usable = |id: &&String| {
+        let l = id.to_lowercase();
+        !SKIP.iter().any(|s| l.contains(s))
+    };
+    for pat in prefer {
+        // the highest version of a family: gemini-2.5-flash over gemini-2.0-flash
+        if let Some(m) = list.iter().filter(usable).filter(|id| id.to_lowercase().contains(pat)).max() {
+            return Some(m.clone());
+        }
+    }
+    if p.needs_key() {
+        // nothing familiar: better an explicit error than a random paid model
+        return None;
+    }
+    list.first().cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn auto_model_is_small_and_fast() {
+        let or = ids(&["01-ai/yi-large", "anthropic/claude-3-opus", "anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"]);
+        assert_eq!(pick_default(Provider::Openrouter, &or).as_deref(), Some("anthropic/claude-haiku-4.5"));
+        let gem = ids(&["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash-preview-tts"]);
+        assert_eq!(pick_default(Provider::Gemini, &gem).as_deref(), Some("gemini-2.5-flash-lite"));
+        let oa = ids(&["babbage-002", "gpt-4o-mini", "gpt-4o-mini-audio-preview", "gpt-4o-mini-tts"]);
+        assert_eq!(pick_default(Provider::Openai, &oa).as_deref(), Some("gpt-4o-mini"));
+        assert_eq!(pick_default(Provider::Openai, &ids(&["o3-pro"])), None);
+        assert_eq!(pick_default(Provider::Ollama, &ids(&["raton-ai:latest"])).as_deref(), Some("raton-ai:latest"));
+    }
+
+    #[test]
+    fn cloud_ignores_a_local_address() {
+        let mut ai = AiSettings { base_url: "http://192.168.10.119:11434/v1".into(), ..Default::default() };
+        ai.provider = Provider::Openai;
+        assert_eq!(base_url(&ai), "https://api.openai.com/v1");
+        ai.provider = Provider::Ollama;
+        assert_eq!(base_url(&ai), "http://192.168.10.119:11434/v1");
+    }
 }
 
 // ---- processing ----

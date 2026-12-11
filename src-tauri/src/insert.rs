@@ -53,27 +53,193 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Puts `text` on the clipboard, presses the paste shortcut, restores the old clipboard after 400 ms.
+/// Puts `text` on the clipboard, presses the paste shortcut, then after 400 ms puts back
+/// everything the clipboard held before: text, but also a picture or copied files.
 pub fn paste(text: &str, restore: bool) -> Result<(), String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    let old = if restore { cb.get_text().ok() } else { None };
+    let saved = if restore { snapshot::take() } else { None };
     // dictt's own writes must not show up in the history of what the user copied
     crate::clipboard::mark_own(text);
-    if let Some(o) = &old {
-        crate::clipboard::mark_own(o);
+    if restore && let Ok(old) = cb.get_text() {
+        crate::clipboard::mark_own(&old);
     }
     cb.set_text(text.to_string()).map_err(|e| e.to_string())?;
     std::thread::sleep(Duration::from_millis(60));
     let result = press_paste();
-    if let Some(old) = old {
+    if let Some(saved) = saved {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(400));
-            if let Ok(mut c) = arboard::Clipboard::new() {
-                let _ = c.set_text(old);
-            }
+            snapshot::put(saved);
         });
     }
     result
+}
+
+/// The whole clipboard, every item in every format, so a paste does not destroy a copied image.
+mod snapshot {
+    /// Bigger content (a long video copied in Finder) is left alone: dictt then only puts text.
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+
+    #[cfg(target_os = "macos")]
+    pub struct Saved(Vec<Vec<(String, Vec<u8>)>>);
+
+    #[cfg(target_os = "macos")]
+    pub fn take() -> Option<Saved> {
+        use objc2_app_kit::NSPasteboard;
+        let pb = NSPasteboard::generalPasteboard();
+        let items = pb.pasteboardItems()?;
+        let mut out = Vec::new();
+        let mut total = 0usize;
+        for item in items.iter() {
+            let mut formats = Vec::new();
+            for t in item.types().iter() {
+                if let Some(data) = item.dataForType(&t) {
+                    let bytes = data.to_vec();
+                    total += bytes.len();
+                    if total > MAX_BYTES {
+                        log::info!("clipboard too big to keep during paste");
+                        return None;
+                    }
+                    formats.push((t.to_string(), bytes));
+                }
+            }
+            out.push(formats);
+        }
+        (!out.is_empty()).then_some(Saved(out))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn put(saved: Saved) {
+        use objc2::runtime::ProtocolObject;
+        use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
+        use objc2_foundation::{NSArray, NSData, NSString};
+        let items: Vec<_> = saved
+            .0
+            .iter()
+            .map(|formats| {
+                let item = NSPasteboardItem::new();
+                for (t, bytes) in formats {
+                    let data = NSData::with_bytes(bytes);
+                    item.setData_forType(&data, &NSString::from_str(t));
+                }
+                ProtocolObject::<dyn NSPasteboardWriting>::from_retained(item)
+            })
+            .collect();
+        let pb = NSPasteboard::generalPasteboard();
+        pb.clearContents();
+        if !pb.writeObjects(&NSArray::from_retained_slice(&items)) {
+            log::warn!("clipboard restore failed");
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub struct Saved(Vec<(u32, Vec<u8>)>);
+
+    #[cfg(target_os = "windows")]
+    fn open() -> bool {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::DataExchange::OpenClipboard;
+        // another program may hold the clipboard for a moment
+        for _ in 0..10 {
+            if unsafe { OpenClipboard(HWND::default()) }.is_ok() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    }
+
+    /// Formats whose handle is a GDI object or owner-drawn, not memory that can be copied.
+    #[cfg(target_os = "windows")]
+    fn copyable(f: u32) -> bool {
+        !matches!(f, 2 | 3 | 9 | 14 | 0x80 | 0x82 | 0x83 | 0x8E | 0x300..=0x3FF)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn take() -> Option<Saved> {
+        use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+        use windows::Win32::System::DataExchange::{CloseClipboard, EnumClipboardFormats, GetClipboardData};
+        use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+        if !open() {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut total = 0usize;
+        let mut f = 0u32;
+        let mut too_big = false;
+        loop {
+            f = unsafe { EnumClipboardFormats(f) };
+            if f == 0 {
+                break;
+            }
+            if !copyable(f) {
+                continue;
+            }
+            let Ok(h): Result<HANDLE, _> = (unsafe { GetClipboardData(f) }) else { continue };
+            let g = HGLOBAL(h.0);
+            let size = unsafe { GlobalSize(g) };
+            total += size;
+            if total > MAX_BYTES {
+                too_big = true;
+                break;
+            }
+            let ptr = unsafe { GlobalLock(g) };
+            if ptr.is_null() {
+                continue;
+            }
+            let bytes = unsafe { std::slice::from_raw_parts(ptr as *const u8, size) }.to_vec();
+            let _ = unsafe { GlobalUnlock(g) };
+            out.push((f, bytes));
+        }
+        let _ = unsafe { CloseClipboard() };
+        if too_big {
+            log::info!("clipboard too big to keep during paste");
+            return None;
+        }
+        (!out.is_empty()).then_some(Saved(out))
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn put(saved: Saved) {
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
+        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock};
+        if !open() {
+            log::warn!("clipboard restore failed: busy");
+            return;
+        }
+        let _ = unsafe { EmptyClipboard() };
+        for (f, bytes) in saved.0 {
+            let Ok(g) = (unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) }) else { continue };
+            let ptr = unsafe { GlobalLock(g) };
+            if ptr.is_null() {
+                let _ = unsafe { GlobalFree(g) };
+                continue;
+            }
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len()) };
+            let _ = unsafe { GlobalUnlock(g) };
+            // on success the clipboard owns the memory; on failure it is ours to free
+            if unsafe { SetClipboardData(f, HANDLE(g.0)) }.is_err() {
+                let _ = unsafe { GlobalFree(g) };
+            }
+        }
+        let _ = unsafe { CloseClipboard() };
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    pub struct Saved(Option<String>);
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    pub fn take() -> Option<Saved> {
+        Some(Saved(arboard::Clipboard::new().ok()?.get_text().ok()))
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    pub fn put(saved: Saved) {
+        if let (Some(t), Ok(mut c)) = (saved.0, arboard::Clipboard::new()) {
+            let _ = c.set_text(t);
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -126,5 +292,34 @@ mod tests {
             "Привет, GPT работает"
         );
         assert_eq!(apply_dictionary("джипитишка", &d), "джипитишка");
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod snapshot_tests {
+    use super::snapshot;
+    use objc2_app_kit::NSPasteboard;
+    use objc2_foundation::{NSData, NSString};
+
+    /// Uses the real clipboard and puts the user's content back at the end: run on demand.
+    #[test]
+    #[ignore]
+    fn picture_survives_a_text_paste() {
+        let original = snapshot::take();
+        let pb = NSPasteboard::generalPasteboard();
+        let png = NSString::from_str("public.png");
+        let bytes: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
+        pb.clearContents();
+        pb.setData_forType(Some(&NSData::with_bytes(&bytes)), &png);
+
+        let saved = snapshot::take().expect("picture is saved");
+        arboard::Clipboard::new().unwrap().set_text("надиктованный текст").unwrap();
+        snapshot::put(saved);
+        let back = pb.dataForType(&png).map(|d| d.to_vec());
+
+        if let Some(o) = original {
+            snapshot::put(o);
+        }
+        assert_eq!(back.as_deref(), Some(bytes.as_slice()));
     }
 }

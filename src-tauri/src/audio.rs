@@ -317,9 +317,17 @@ impl Recorder {
             .name("dictt-audio".into())
             .spawn(
                 move || match build(&microphone, on_chunk, on_error, on_native) {
-                    Ok(stream) => {
+                    Ok((stream, slot)) => {
                         let _ = init_tx.send(Ok(()));
                         let _ = stop_rx.recv();
+                        // cpal 0.15 on macOS never frees the stream of a device picked by name
+                        // (not the system default): its disconnect listener holds the stream
+                        // itself. Dropping alone leaves the microphone on for good, so stop it
+                        // explicitly and empty the callback, which releases what it captured.
+                        let _ = stream.pause();
+                        if let Ok(mut p) = slot.lock() {
+                            p.take();
+                        }
                         drop(stream);
                     }
                     Err(e) => {
@@ -356,7 +364,7 @@ fn build(
     on_chunk: impl FnMut(Vec<f32>) + Send + 'static,
     on_error: impl FnMut(String) + Send + 'static,
     on_native: Option<NativeCapture>,
-) -> Result<Stream, String> {
+) -> Result<(Stream, Slot), String> {
     let host = cpal::default_host();
     let device = input_device(&host, microphone)?;
     let supported = device
@@ -376,21 +384,26 @@ fn build(
         supported.channels()
     );
     let config: StreamConfig = supported.into();
+    let slot: Slot = Arc::new(Mutex::new(Some(proc)));
+    let s = slot.clone();
     let stream = match format {
-        SampleFormat::F32 => make::<f32>(&device, &config, proc, on_error),
-        SampleFormat::I16 => make::<i16>(&device, &config, proc, on_error),
-        SampleFormat::U16 => make::<u16>(&device, &config, proc, on_error),
-        SampleFormat::I32 => make::<i32>(&device, &config, proc, on_error),
+        SampleFormat::F32 => make::<f32>(&device, &config, s, on_error),
+        SampleFormat::I16 => make::<i16>(&device, &config, s, on_error),
+        SampleFormat::U16 => make::<u16>(&device, &config, s, on_error),
+        SampleFormat::I32 => make::<i32>(&device, &config, s, on_error),
         other => Err(format!("Формат звука не поддерживается: {other:?}")),
     }?;
     stream.play().map_err(|e| format!("Микрофон: {e}"))?;
-    Ok(stream)
+    Ok((stream, slot))
 }
+
+/// The processor behind the audio callback; emptied when recording stops.
+type Slot = Arc<Mutex<Option<Processor>>>;
 
 fn make<T: SizedSample + Send + 'static>(
     device: &cpal::Device,
     config: &StreamConfig,
-    mut proc: Processor,
+    slot: Slot,
     mut on_error: impl FnMut(String) + Send + 'static,
 ) -> Result<Stream, String>
 where
@@ -400,6 +413,8 @@ where
         .build_input_stream(
             config,
             move |data: &[T], _| {
+                let Ok(mut guard) = slot.lock() else { return };
+                let Some(proc) = guard.as_mut() else { return };
                 if let Some(capture) = &mut proc.on_native {
                     let samples: Vec<f32> = data
                         .iter()

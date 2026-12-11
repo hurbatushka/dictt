@@ -75,8 +75,7 @@ pub async fn list_microphones() -> Result<Vec<audio::Microphone>, String> {
 
 #[tauri::command]
 pub async fn test_microphone(app: AppHandle, microphone: String, test_id: String) -> Result<audio::MicrophoneTestResult, String> {
-    if !dictation::get(&app).is_idle() { return Err("Сначала завершите текущую диктовку.".into()); }
-    let test = audio::MicrophoneTest::begin(test_id.clone())?;
+    let test = dictation::get(&app).begin_mic_test(test_id.clone())?;
     let event_id = test_id.clone();
     blocking(move || audio::test_microphone(&microphone, test, move |level| {
         let _ = app.emit_to("settings", "microphone://test-level", serde_json::json!({ "testId": event_id, "level": level }));

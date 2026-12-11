@@ -97,7 +97,7 @@ export function AiSection({ settings, update }: SectionProps) {
         <FieldBlock label="Сервис">
           <ProviderChips
             value={ai.provider}
-            onChange={(provider) => patch({ provider, model: "" })}
+            onChange={(provider) => patch({ provider, model: "", baseUrl: "" })}
           />
         </FieldBlock>
         <KeyField ai={ai} keyState={keyState} onUrl={(baseUrl) => patch({ baseUrl }, true)} />

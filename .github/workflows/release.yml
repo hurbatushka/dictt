@@ -110,8 +110,58 @@ jobs:
             - **Windows:** в окне SmartScreen «Подробнее → Выполнить в любом случае».
           releaseDraft: false
           prerelease: false
-          includeUpdaterJson: true
+          # latest.json is built once at the end (updater-json): parallel jobs and reruns
+          # used to overwrite each other's entries
+          includeUpdaterJson: false
           args: --target ${{ matrix.target }}
+
+  # The updater manifest, written once all platform builds have uploaded their signed archives.
+  updater-json:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Write latest.json from the release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir sigs && cd sigs
+          gh release download "$TAG" -R "$REPO" -p '*.sig'
+          python3 - <<'PY'
+          import json, os, datetime, subprocess
+          tag = os.environ["TAG"]; repo = os.environ["REPO"]; ver = tag.lstrip("v")
+          url = f"https://github.com/{repo}/releases/download/{tag}/"
+          files = {
+              "darwin-aarch64": "dictt_aarch64.app.tar.gz",
+              "darwin-aarch64-app": "dictt_aarch64.app.tar.gz",
+              "darwin-x86_64": "dictt_x64.app.tar.gz",
+              "darwin-x86_64-app": "dictt_x64.app.tar.gz",
+              "windows-x86_64": f"dictt_{ver}_x64_en-US.msi",
+              "windows-x86_64-msi": f"dictt_{ver}_x64_en-US.msi",
+              "windows-x86_64-nsis": f"dictt_{ver}_x64-setup.exe",
+          }
+          platforms = {}
+          for key, name in files.items():
+              sig = name + ".sig"
+              if not os.path.exists(sig):
+                  raise SystemExit(f"missing {sig}: a platform build did not upload its archive")
+              platforms[key] = {"signature": open(sig).read().strip(), "url": url + name}
+          out = {
+              "version": ver,
+              "notes": subprocess.run(["gh", "release", "view", tag, "-R", repo, "--json", "body", "-q", ".body"],
+                                      capture_output=True, text=True, check=True).stdout.strip(),
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          json.dump(out, open("../latest.json", "w"), indent=2)
+          print(sorted(platforms))
+          PY
+          cd ..
+          gh release upload "$TAG" latest.json -R "$REPO" --clobber
 
   # Second Windows installer with the WebView2 runtime inside (~320 MB): installs without internet,
   # for PCs without WebView2 where its download is blocked (firewall, VPN, offline).

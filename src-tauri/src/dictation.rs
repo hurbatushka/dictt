@@ -139,12 +139,22 @@ impl Dictation {
         if listening { self.stop() } else { self.start() }
     }
 
+    /// Starts a microphone check only while no dictation runs. Both sides decide under the
+    /// dictation lock, so a hotkey press at the same moment cannot open the microphone twice.
+    pub fn begin_mic_test(&self, id: String) -> Result<audio::MicrophoneTest, String> {
+        let g = self.lock();
+        if matches!(g.state, DState::Listening | DState::Processing) {
+            return Err("Сначала завершите текущую диктовку.".into());
+        }
+        audio::MicrophoneTest::begin(id)
+    }
+
     pub fn start(self: &Arc<Self>) {
+        let mut g = self.lock();
         if audio::microphone_test_running() {
             hotkey::set_active(false);
             return;
         }
-        let mut g = self.lock();
         if matches!(g.state, DState::Listening | DState::Processing) {
             return;
         }

@@ -9,6 +9,9 @@ export function useSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const latest = useRef(settings);
   const timer = useRef<number>(0);
+  // поля, изменённые здесь и ещё не сохранённые: пришедшие извне изменения их не затирают,
+  // а остальное (например, слово из «Добавить в словарь?») подхватывается
+  const pending = useRef<Partial<Settings>>({});
 
   const apply = useCallback((next: Settings) => {
     latest.current = next;
@@ -20,7 +23,7 @@ export function useSettings() {
     let dead = false;
     api.getSettings().then((s) => !dead && apply(s));
     listen("settings://changed", (s) => {
-      if (!timer.current) apply(s);
+      apply(timer.current ? { ...s, ...pending.current } : s);
     }).then((u) => {
       if (dead) u();
       else off = u;
@@ -34,9 +37,11 @@ export function useSettings() {
   const update = useCallback<UpdateSettings>(
     (patch, opts) => {
       apply({ ...latest.current, ...patch });
+      pending.current = { ...pending.current, ...patch };
       window.clearTimeout(timer.current);
       const save = () => {
         timer.current = 0;
+        pending.current = {};
         api.setSettings(latest.current);
       };
       if (opts?.debounce) timer.current = window.setTimeout(save, 200);
