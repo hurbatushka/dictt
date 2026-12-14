@@ -64,7 +64,7 @@ impl Provider {
         }
     }
 
-    fn needs_key(self) -> bool {
+    pub fn needs_key(self) -> bool {
         !matches!(self, Provider::Ollama | Provider::Lmstudio)
     }
 
@@ -332,8 +332,18 @@ fn pick_default(p: Provider, list: &[String]) -> Option<String> {
     };
     // speech, image, embedding and other special models cannot edit text
     const SKIP: [&str; 12] = [
-        "audio", "realtime", "tts", "transcribe", "whisper", "image", "embed", "search", "guard",
-        "vision", "preview", ":free",
+        "audio",
+        "realtime",
+        "tts",
+        "transcribe",
+        "whisper",
+        "image",
+        "embed",
+        "search",
+        "guard",
+        "vision",
+        "preview",
+        ":free",
     ];
     let usable = |id: &&String| {
         let l = id.to_lowercase();
@@ -341,7 +351,12 @@ fn pick_default(p: Provider, list: &[String]) -> Option<String> {
     };
     for pat in prefer {
         // the highest version of a family: gemini-2.5-flash over gemini-2.0-flash
-        if let Some(m) = list.iter().filter(usable).filter(|id| id.to_lowercase().contains(pat)).max() {
+        if let Some(m) = list
+            .iter()
+            .filter(usable)
+            .filter(|id| id.to_lowercase().contains(pat))
+            .max()
+        {
             return Some(m.clone());
         }
     }
@@ -362,19 +377,50 @@ mod tests {
 
     #[test]
     fn auto_model_is_small_and_fast() {
-        let or = ids(&["01-ai/yi-large", "anthropic/claude-3-opus", "anthropic/claude-haiku-4.5", "google/gemini-2.5-flash"]);
-        assert_eq!(pick_default(Provider::Openrouter, &or).as_deref(), Some("anthropic/claude-haiku-4.5"));
-        let gem = ids(&["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash-preview-tts"]);
-        assert_eq!(pick_default(Provider::Gemini, &gem).as_deref(), Some("gemini-2.5-flash-lite"));
-        let oa = ids(&["babbage-002", "gpt-4o-mini", "gpt-4o-mini-audio-preview", "gpt-4o-mini-tts"]);
-        assert_eq!(pick_default(Provider::Openai, &oa).as_deref(), Some("gpt-4o-mini"));
+        let or = ids(&[
+            "01-ai/yi-large",
+            "anthropic/claude-3-opus",
+            "anthropic/claude-haiku-4.5",
+            "google/gemini-2.5-flash",
+        ]);
+        assert_eq!(
+            pick_default(Provider::Openrouter, &or).as_deref(),
+            Some("anthropic/claude-haiku-4.5")
+        );
+        let gem = ids(&[
+            "gemini-2.0-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-2.5-flash-preview-tts",
+        ]);
+        assert_eq!(
+            pick_default(Provider::Gemini, &gem).as_deref(),
+            Some("gemini-2.5-flash-lite")
+        );
+        let oa = ids(&[
+            "babbage-002",
+            "gpt-4o-mini",
+            "gpt-4o-mini-audio-preview",
+            "gpt-4o-mini-tts",
+        ]);
+        assert_eq!(
+            pick_default(Provider::Openai, &oa).as_deref(),
+            Some("gpt-4o-mini")
+        );
         assert_eq!(pick_default(Provider::Openai, &ids(&["o3-pro"])), None);
-        assert_eq!(pick_default(Provider::Ollama, &ids(&["raton-ai:latest"])).as_deref(), Some("raton-ai:latest"));
+        assert_eq!(
+            pick_default(Provider::Ollama, &ids(&["raton-ai:latest"])).as_deref(),
+            Some("raton-ai:latest")
+        );
     }
 
     #[test]
     fn cloud_ignores_a_local_address() {
-        let mut ai = AiSettings { base_url: "http://192.168.10.119:11434/v1".into(), ..Default::default() };
+        let mut ai = AiSettings {
+            base_url: "http://192.168.10.119:11434/v1".into(),
+            ..Default::default()
+        };
         ai.provider = Provider::Openai;
         assert_eq!(base_url(&ai), "https://api.openai.com/v1");
         ai.provider = Provider::Ollama;
@@ -455,13 +501,23 @@ fn timeout(ai: &AiSettings) -> Duration {
 }
 
 fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
+    chat_with(ai, system, user, 2048, timeout(ai))
+}
+
+fn chat_with(
+    ai: &AiSettings,
+    system: &str,
+    user: &str,
+    max_tokens: u32,
+    wait: Duration,
+) -> Result<String, String> {
     let model = resolve_model(ai)?;
     if ai.provider == Provider::Anthropic {
         let body = json!({
-            "model": model, "max_tokens": 2048, "temperature": 0, "system": system,
+            "model": model, "max_tokens": max_tokens, "temperature": 0, "system": system,
             "messages": [{ "role": "user", "content": user }],
         });
-        let v = request(ai, true, "/messages", Some(body), timeout(ai))?;
+        let v = request(ai, true, "/messages", Some(body), wait)?;
         let text: String = v["content"]
             .as_array()
             .map(|a| {
@@ -477,7 +533,7 @@ fn chat(ai: &AiSettings, system: &str, user: &str) -> Result<String, String> {
             "model": model, "temperature": 0,
             "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
         });
-        let v = request(ai, true, "/chat/completions", Some(body), timeout(ai))?;
+        let v = request(ai, true, "/chat/completions", Some(body), wait)?;
         Ok(v["choices"][0]["message"]["content"]
             .as_str()
             .unwrap_or_default()
@@ -520,6 +576,73 @@ fn process_with(s: &Settings, text: &str, keep: bool) -> Result<String, String> 
         remember(&out);
     }
     Ok(out)
+}
+
+const MEETING_PROMPT: &str = "Ты разбираешь расшифровку встречи или созвона. Расшифровка сделана \
+автоматически: в ней бывают ошибки распознавания, «Я» — владелец записи, «Собеседники» — все остальные \
+участники вместе. Пиши на языке встречи, кратко и по делу, ничего не выдумывай.
+
+Ответ строго в таком виде (Markdown, без вступления и без кода):
+Название: <3–6 слов о сути встречи>
+
+## Кратко
+<3–6 предложений: о чём говорили и к чему пришли>
+
+## Участники
+<кто участвовал; имена, только если они явно звучат в разговоре>
+
+## Решения
+- <решение>
+
+## Задачи
+- [ ] <задача> — <кто, если ясно> <срок, если назван>
+
+## Открытые вопросы
+- <вопрос>
+
+Если для раздела нечего написать, оставь в нём «—».";
+
+/// Longest transcript sent to the model: local models have small context windows.
+const MEETING_MAX_CHARS: usize = 60_000;
+
+/// A summary of a meeting transcript, and the title the model suggests.
+pub fn summarize_meeting(
+    ai: &AiSettings,
+    transcript: &str,
+) -> Result<(Option<String>, String), String> {
+    let text: String = if transcript.chars().count() > MEETING_MAX_CHARS {
+        // the start sets the topic and the end has the conclusions: keep both
+        let chars: Vec<char> = transcript.chars().collect();
+        let half = MEETING_MAX_CHARS / 2;
+        format!(
+            "{}\n\n[… середина встречи пропущена …]\n\n{}",
+            chars[..half].iter().collect::<String>(),
+            chars[chars.len() - half..].iter().collect::<String>()
+        )
+    } else {
+        transcript.to_string()
+    };
+    let out = chat_with(ai, MEETING_PROMPT, &text, 4096, Duration::from_secs(240))?;
+    let out = out.trim();
+    if out.is_empty() {
+        return Err("Пустой ответ".into());
+    }
+    let (title, body) = match out.split_once('\n') {
+        Some((first, rest)) if first.trim_start().starts_with("Название:") => (
+            Some(
+                first
+                    .trim_start()
+                    .trim_start_matches("Название:")
+                    .trim()
+                    .trim_matches(['"', '«', '»'])
+                    .to_string(),
+            )
+            .filter(|t| !t.is_empty()),
+            rest.trim().to_string(),
+        ),
+        _ => (None, out.to_string()),
+    };
+    Ok((title, body))
 }
 
 #[derive(Serialize)]

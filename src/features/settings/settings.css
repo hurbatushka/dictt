@@ -54,6 +54,19 @@
   background: var(--art-accent);
   display: inline-block;
 }
+.dot-rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--art-danger);
+  display: inline-block;
+  animation: dot-rec 1.2s ease-in-out infinite;
+}
+@keyframes dot-rec {
+  50% {
+    opacity: 0.35;
+  }
+}
 
 .sec {
   display: flex;

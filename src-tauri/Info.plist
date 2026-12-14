@@ -5,6 +5,8 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>dictt слушает микрофон, только пока вы держите горячую клавишу. Звук не покидает компьютер.</string>
+  <string>dictt слушает микрофон, только пока вы держите горячую клавишу или записываете встречу. Звук не покидает компьютер.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>dictt записывает голоса собеседников на созвоне, только пока вы записываете встречу. Звук не покидает компьютер.</string>
 </dict>
 </plist>

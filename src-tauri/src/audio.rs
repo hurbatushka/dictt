@@ -1,14 +1,14 @@
 //! Microphone capture: cpal stream (on its own thread) -> mono -> 16 kHz f32 chunks of ~20 ms.
+use base64::Engine;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, SizedSample, Stream, StreamConfig};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use std::collections::HashMap;
-use serde::Serialize;
-use base64::Engine;
-use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::Instant;
 
 const TARGET: f64 = 16_000.0;
@@ -291,6 +291,26 @@ fn input_device(host: &cpal::Host, selected: &str) -> Result<cpal::Device, Strin
         .ok_or("Выбранный микрофон недоступен. Подключите его или выберите другой в разделе «Микрофон».".into())
 }
 
+/// Not a device name: the default output device, recorded as loopback (Windows only).
+const SPEAKERS: &str = "\u{0}speakers";
+
+/// Downmixes and resamples interleaved audio of any rate to the recognizer's 16 kHz mono chunks.
+pub struct Resampler(Processor);
+
+impl Resampler {
+    pub fn new(
+        rate: f64,
+        channels: usize,
+        on_chunk: impl FnMut(Vec<f32>) + Send + 'static,
+    ) -> Self {
+        Self(Processor::new(rate, channels, on_chunk))
+    }
+
+    pub fn feed(&mut self, samples: impl Iterator<Item = f32>) {
+        self.0.feed(samples)
+    }
+}
+
 pub struct Recorder {
     stop: Option<Sender<()>>,
     handle: Option<JoinHandle<()>>,
@@ -302,6 +322,14 @@ impl Recorder {
         on_chunk: impl FnMut(Vec<f32>) + Send + 'static,
     ) -> Result<Recorder, String> {
         Self::start_with_error(microphone, on_chunk, |_| {}, None)
+    }
+
+    /// What the computer plays (Windows: WASAPI loopback of the default output device).
+    #[cfg(target_os = "windows")]
+    pub fn start_speakers(
+        on_chunk: impl FnMut(Vec<f32>) + Send + 'static,
+    ) -> Result<Recorder, String> {
+        Self::start_with_error(SPEAKERS, on_chunk, |_| {}, None)
     }
 
     fn start_with_error(
@@ -366,10 +394,22 @@ fn build(
     on_native: Option<NativeCapture>,
 ) -> Result<(Stream, Slot), String> {
     let host = cpal::default_host();
-    let device = input_device(&host, microphone)?;
-    let supported = device
-        .default_input_config()
-        .map_err(|e| format!("Микрофон: {e}"))?;
+    let (device, supported) = if microphone == SPEAKERS {
+        // WASAPI records what an output device plays when an input stream is built on it
+        let device = host
+            .default_output_device()
+            .ok_or("Не найдено устройство вывода звука")?;
+        let supported = device
+            .default_output_config()
+            .map_err(|e| format!("Звук системы: {e}"))?;
+        (device, supported)
+    } else {
+        let device = input_device(&host, microphone)?;
+        let supported = device
+            .default_input_config()
+            .map_err(|e| format!("Микрофон: {e}"))?;
+        (device, supported)
+    };
     let mut proc = Processor::new(
         supported.sample_rate().0 as f64,
         supported.channels() as usize,

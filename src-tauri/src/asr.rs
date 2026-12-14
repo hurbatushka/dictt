@@ -336,7 +336,8 @@ fn run(
                 handle(ev, &mut committed);
                 log::info!(
                     "asr finish took {} ms (audio queue drain: {queued_ms} ms, total stop latency: {} ms)",
-                    t.elapsed().as_millis(), requested_at.elapsed().as_millis()
+                    t.elapsed().as_millis(),
+                    requested_at.elapsed().as_millis()
                 );
                 break;
             }
@@ -380,8 +381,96 @@ impl AsrSession {
     }
 }
 
+/// A long recognition for a meeting: every finished sentence is reported with its time.
+pub struct Segment {
+    /// seconds from the start of this stream
+    pub start: f32,
+    pub end: f32,
+    pub text: String,
+}
+
+pub struct SegmentStream {
+    tx: Sender<Msg>,
+    handle: JoinHandle<String>,
+}
+
+impl SegmentStream {
+    pub fn start(
+        lang: &str,
+        on_segment: impl Fn(Segment) + Send + 'static,
+    ) -> Option<SegmentStream> {
+        let models = ACTIVE.read().ok()?.as_ref()?.models.clone();
+        let all: Vec<String> = models.langs().iter().map(|s| s.to_string()).collect();
+        let picked: Vec<String> = all.iter().filter(|l| is_lang(l, lang)).cloned().collect();
+        let langs = if lang == "auto" || picked.is_empty() {
+            all
+        } else {
+            picked
+        };
+        let (tx, rx) = mpsc::channel();
+        let handle = std::thread::Builder::new()
+            .name("dictt-meeting-asr".into())
+            .spawn(move || run_segments(&models, langs, rx, on_segment))
+            .ok()?;
+        Some(SegmentStream { tx, handle })
+    }
+
+    pub fn sink(&self) -> AudioSink {
+        AudioSink(self.tx.clone())
+    }
+
+    /// Flushes the last sentence and waits for it.
+    pub fn finish(self) {
+        let _ = self.tx.send(Msg::Finish(std::time::Instant::now()));
+        let _ = self.handle.join();
+    }
+}
+
+fn run_segments(
+    models: &Models,
+    langs: Vec<String>,
+    rx: mpsc::Receiver<Msg>,
+    on_segment: impl Fn(Segment),
+) -> String {
+    let refs: Vec<&str> = langs.iter().map(|s| s.as_str()).collect();
+    let mut session = tinyasr::Session::new(models, &refs, tinyasr::Options::default());
+    let pad = vec![0.0f32; tinyasr::SAMPLE_RATE as usize * 3 / 10];
+    let shift = pad.len() as f32 / tinyasr::SAMPLE_RATE as f32;
+    let emit = |events: Vec<Event>| {
+        for e in events {
+            if let Event::Commit(words) = e
+                && let (Some(first), Some(last)) = (words.first(), words.last())
+            {
+                let mut text = String::new();
+                join_words(&words, &mut text);
+                let text = text.trim().to_string();
+                if !text.is_empty() {
+                    on_segment(Segment {
+                        start: (first.start - shift).max(0.0),
+                        end: (last.end - shift).max(0.0),
+                        text,
+                    });
+                }
+            }
+        }
+    };
+    emit(session.push(&pad));
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            Msg::Audio(chunk) => emit(session.push(&chunk)),
+            Msg::Finish(_) => {
+                emit(session.push(&pad));
+                emit(session.finish());
+                break;
+            }
+            Msg::Cancel => break,
+        }
+    }
+    String::new()
+}
+
 #[cfg(test)]
-fn load_files(asr: &Path, vad: &Path) -> Result<(), String> {
+pub(crate) fn load_files(asr: &Path, vad: &Path) -> Result<(), String> {
     let asr_bytes = std::fs::read(asr).map_err(|e| e.to_string())?;
     let vad_bytes = std::fs::read(vad).map_err(|e| e.to_string())?;
     let mut models = Models::load(tinyasr::Files {

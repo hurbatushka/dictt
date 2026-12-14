@@ -43,6 +43,17 @@ export type AiSettings = {
   context: boolean;
 };
 
+type MeetingsSettings = {
+  /** пусто — Документы/dictt/Встречи */
+  folder: string;
+  /** записывать звук системы — голоса собеседников */
+  systemAudio: boolean;
+  /** ИИ-разбор после встречи */
+  summary: boolean;
+  /** пользователь видел напоминание предупредить собеседников */
+  consentSeen: boolean;
+};
+
 export type DictionaryEntry = { from: string; to: string; learned: boolean };
 
 export type Settings = {
@@ -63,6 +74,7 @@ export type Settings = {
   ai: AiSettings;
   historyEnabled: boolean;
   clipboardHistory: boolean;
+  meetings: MeetingsSettings;
   /** предлагать добавить в словарь слово, которое поправили после вставки */
   learn: boolean;
 };
@@ -100,6 +112,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   historyEnabled: true,
   clipboardHistory: true,
+  meetings: { folder: "", systemAudio: true, summary: true, consentSeen: false },
   learn: true,
 };
 

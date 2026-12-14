@@ -20,6 +20,7 @@ serde_json = "1"
 base64 = "0.23"
 tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "badcc8528b3d6a6c1745328d6ec387589e980f09" }
 cpal = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 arboard = "3"
 window-vibrancy = "0.5"
 tauri-plugin-process = "2"
@@ -37,7 +38,7 @@ core-graphics = "0.24"
 core-foundation = "0.10"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSResponder", "NSView", "NSPasteboard", "NSPasteboardItem"] }
-objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSArray", "NSData"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSArray", "NSData", "NSDictionary", "NSValue", "NSUUID"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 enigo = "0.3"

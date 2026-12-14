@@ -104,6 +104,31 @@ pub struct Settings {
     pub history_enabled: bool,
     /// Keep a history of text the user copies (not dictt's own paste).
     pub clipboard_history: bool,
+    pub meetings: Meetings,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Meetings {
+    /// Where the .md files go; empty = Documents/dictt/Встречи.
+    pub folder: String,
+    /// Also record what the computer plays (the other people on a call).
+    pub system_audio: bool,
+    /// Add an AI summary (decisions, tasks) when the meeting ends.
+    pub summary: bool,
+    /// The user has seen the note about telling the others they are recorded.
+    pub consent_seen: bool,
+}
+
+impl Default for Meetings {
+    fn default() -> Self {
+        Self {
+            folder: String::new(),
+            system_audio: true,
+            summary: true,
+            consent_seen: false,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -127,6 +152,7 @@ impl Default for Settings {
             ai: Default::default(),
             history_enabled: true,
             clipboard_history: true,
+            meetings: Meetings::default(),
         }
     }
 }

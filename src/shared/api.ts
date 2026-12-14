@@ -45,7 +45,33 @@ export type SpeechModel = {
   active: boolean;
 };
 
+export type MeetingStatus = {
+  recording: boolean;
+  startedAt?: number;
+  path?: string;
+  /** звук собеседников тоже пишется */
+  systemAudio: boolean;
+  warning?: string;
+  /** файл, для которого ИИ пишет разбор */
+  summarizing?: string;
+};
+export type MeetingFile = {
+  path: string;
+  title: string;
+  date: string;
+  duration?: string;
+  summary?: string;
+  modified: number;
+};
+export type MeetingLine = { who: string; at: number; text: string };
+
 type Commands = {
+  meeting_status: { args: undefined; ret: MeetingStatus };
+  start_meeting: { args: undefined; ret: MeetingStatus };
+  stop_meeting: { args: undefined; ret: undefined };
+  list_meetings: { args: undefined; ret: MeetingFile[] };
+  meetings_folder: { args: undefined; ret: string };
+  open_meeting: { args: { path?: string }; ret: undefined };
   list_microphones: { args: undefined; ret: Microphone[] };
   test_microphone: { args: { microphone: string; testId: string }; ret: MicrophoneTestResult };
   stop_microphone_test: { args: { testId: string }; ret: undefined };
@@ -92,6 +118,11 @@ export type Events = {
   "update://error": { message: string };
   "dictionary://suggest": { from: string; to: string };
   "models://progress": { name: string; done: number; total: number };
+  "meeting://status": MeetingStatus;
+  "meeting://line": MeetingLine;
+  "meeting://saved": string;
+  "meeting://error": string;
+  "meeting://consent": null;
 };
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -170,9 +201,70 @@ function toneWav(): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// браузерный режим: встреча «идёт», реплики появляются раз в пару секунд
+let meetingMemory: MeetingStatus = { recording: false, systemAudio: false };
+let meetingTimer: ReturnType<typeof setInterval> | undefined;
+const MOCK_LINES: MeetingLine[] = [
+  { who: "Собеседники", at: 3, text: "Давайте начнём с макетов экрана настроек." },
+  { who: "Я", at: 7, text: "Да, я посмотрел, в целом нравится." },
+  { who: "Собеседники", at: 12, text: "Тогда к пятнице доделаю тёмную тему." },
+];
+const meetingsMemory: MeetingFile[] = [
+  {
+    path: "/Users/me/Documents/dictt/Встречи/2026-12-14 11-00 Планирование релиза 1.1.md",
+    title: "Планирование релиза 1.1",
+    date: "2026-12-14 11:00",
+    duration: "38 мин",
+    summary: "Решили выпустить запись встреч в 1.1, разделение по голосам — следующим шагом.",
+    modified: Date.now() - 3_600_000,
+  },
+  {
+    path: "/Users/me/Documents/dictt/Встречи/2026-12-12 16-30 Созвон с дизайнером.md",
+    title: "Созвон с дизайнером",
+    date: "2026-12-12 16:30",
+    duration: "1 ч 5 мин",
+    summary: "Обсудили страницу микрофона и индикатор над полноэкранными окнами.",
+    modified: Date.now() - 2 * 86_400_000,
+  },
+];
+
 const fallbacks: {
   [K in keyof Commands]: (args: Commands[K]["args"]) => Promise<Commands[K]["ret"]>;
 } = {
+  meeting_status: async () => meetingMemory,
+  start_meeting: async () => {
+    meetingMemory = { recording: true, startedAt: Date.now(), systemAudio: true, path: "demo.md" };
+    let i = 0;
+    meetingTimer = setInterval(() => {
+      const line = MOCK_LINES[i++ % MOCK_LINES.length];
+      emitLocal("meeting://line", {
+        ...line,
+        at: (Date.now() - (meetingMemory.startedAt ?? 0)) / 1000,
+      });
+    }, 2500);
+    emitLocal("meeting://status", meetingMemory);
+    return meetingMemory;
+  },
+  stop_meeting: async () => {
+    clearInterval(meetingTimer);
+    meetingMemory = { recording: false, systemAudio: false, summarizing: "demo.md" };
+    emitLocal("meeting://status", meetingMemory);
+    await sleep(2500);
+    meetingMemory = { recording: false, systemAudio: false };
+    meetingsMemory.unshift({
+      path: "/Users/me/Documents/dictt/Встречи/demo.md",
+      title: "Обсуждение макетов",
+      date: new Date().toISOString().slice(0, 16).replace("T", " "),
+      duration: "1 мин",
+      summary: "Макеты одобрены, тёмная тема к пятнице.",
+      modified: Date.now(),
+    });
+    emitLocal("meeting://saved", "demo.md");
+    emitLocal("meeting://status", meetingMemory);
+  },
+  list_meetings: async () => meetingsMemory,
+  meetings_folder: async () => "/Users/me/Documents/dictt/Встречи",
+  open_meeting: async () => {},
   list_microphones: async () => [
     { id: "builtin", name: "Микрофон MacBook Pro" },
     { id: "airpods", name: "AirPods Pro" },
@@ -313,4 +405,10 @@ export const api = {
   deleteHistoryItem: (kind: HistoryKind, id: number) => invoke("delete_history_item", { id, kind }),
   clearHistory: (kind: HistoryKind) => invoke("clear_history", { kind }),
   copyText: (text: string) => invoke("copy_text", { text }),
+  meetingStatus: () => invoke("meeting_status"),
+  startMeeting: () => invoke("start_meeting"),
+  stopMeeting: () => invoke("stop_meeting"),
+  listMeetings: () => invoke("list_meetings"),
+  meetingsFolder: () => invoke("meetings_folder"),
+  openMeeting: (path?: string) => invoke("open_meeting", { path }),
 };

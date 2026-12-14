@@ -1,19 +1,21 @@
 mod ai;
 mod asr;
 mod audio;
+mod clipboard;
 mod commands;
 mod dictation;
 mod fullscreen;
-mod clipboard;
 mod history;
 mod hotkey;
 mod hud;
 mod insert;
-mod live;
 mod learn;
+mod live;
 mod logging;
+mod meeting;
 mod permissions;
 mod settings;
+mod system_audio;
 mod tray;
 mod updater;
 #[cfg(target_os = "windows")]
@@ -70,6 +72,12 @@ pub fn run() {
             commands::delete_history_item,
             commands::clear_history,
             commands::copy_text,
+            commands::meeting_status,
+            commands::start_meeting,
+            commands::stop_meeting,
+            commands::list_meetings,
+            commands::meetings_folder,
+            commands::open_meeting,
         ])
         .on_window_event(|window, event| {
             if window.label() == "settings"
@@ -128,6 +136,10 @@ pub fn run() {
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => tray::show_settings(app),
+        // quitting mid-meeting still leaves a finished file (the summary is skipped)
+        RunEvent::Exit => {
+            let _ = meeting::stop(app);
+        }
         _ => {
             let _ = app;
         }

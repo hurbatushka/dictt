@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Default)]
 struct TrayState {
@@ -13,6 +13,8 @@ struct TrayState {
     start: Option<MenuItem<tauri::Wry>>,
     listening: bool,
     ai: Option<CheckMenuItem<tauri::Wry>>,
+    meeting: Option<MenuItem<tauri::Wry>>,
+    meeting_on: bool,
 }
 
 static TRAY: Mutex<Option<TrayState>> = Mutex::new(None);
@@ -26,7 +28,11 @@ fn ready_text(app: &AppHandle) -> String {
 }
 
 fn start_text(listening: bool) -> &'static str {
-    if listening { "Остановить диктовку" } else { "Начать диктовку" }
+    if listening {
+        "Остановить диктовку"
+    } else {
+        "Начать диктовку"
+    }
 }
 
 /// The «Начать / Остановить диктовку» item follows the dictation, whatever started it.
@@ -42,9 +48,60 @@ pub fn set_listening(listening: bool) {
     }
 }
 
+fn meeting_text(on: bool) -> &'static str {
+    if on {
+        "Остановить запись встречи"
+    } else {
+        "Записать встречу"
+    }
+}
+
+/// The meeting item and the menu bar clock follow the meeting recording.
+pub fn set_meeting(app: &AppHandle, on: bool) {
+    let mut g = TRAY.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(st) = g.as_mut()
+        && st.meeting_on != on
+    {
+        st.meeting_on = on;
+        if let Some(item) = &st.meeting {
+            let _ = item.set_text(meeting_text(on));
+        }
+    }
+    drop(g);
+    if !on {
+        set_meeting_time(app, None);
+    }
+}
+
+pub fn set_meeting_time(app: &AppHandle, elapsed: Option<std::time::Duration>) {
+    let Some(tray) = tray_icon(app) else { return };
+    let text = elapsed.map(|d| {
+        let s = d.as_secs();
+        if s >= 3600 {
+            format!("● {}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+        } else {
+            format!("● {:02}:{:02}", s / 60, s % 60)
+        }
+    });
+    #[cfg(target_os = "macos")]
+    let _ = tray.set_title(text.as_deref());
+    let tip = match &text {
+        Some(t) => format!("dictt · запись встречи {}", t.trim_start_matches("● ")),
+        None => "dictt".into(),
+    };
+    let _ = tray.set_tooltip(Some(tip));
+}
+
 fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::Wry>> {
     let status = MenuItem::with_id(app, "status", &st.status_text, false, None::<&str>)?;
     let start = MenuItem::with_id(app, "start", start_text(st.listening), true, None::<&str>)?;
+    let meeting = MenuItem::with_id(
+        app,
+        "meeting",
+        meeting_text(st.meeting_on),
+        true,
+        None::<&str>,
+    )?;
     let ai = CheckMenuItem::with_id(
         app,
         "ai",
@@ -59,7 +116,7 @@ fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::new(app)?;
-    menu.append_items(&[&status, &start, &ai, &copy, &sep1])?;
+    menu.append_items(&[&status, &start, &meeting, &ai, &copy, &sep1])?;
     if let Some(v) = &st.update {
         menu.append(&MenuItem::with_id(
             app,
@@ -73,6 +130,7 @@ fn build_menu(app: &AppHandle, st: &mut TrayState) -> tauri::Result<Menu<tauri::
     st.status = Some(status);
     st.start = Some(start);
     st.ai = Some(ai);
+    st.meeting = Some(meeting);
     Ok(menu)
 }
 
@@ -99,6 +157,18 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         "start" => {
             let d = dictation::get(app);
             std::thread::spawn(move || d.toggle());
+        }
+        "meeting" => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                // the first time, the settings explain that the others must know they are recorded
+                if !crate::meeting::recording() && !settings::current(&app).meetings.consent_seen {
+                    show_settings(&app);
+                    let _ = app.emit("meeting://consent", ());
+                    return;
+                }
+                crate::meeting::toggle(&app);
+            });
         }
         "copy" => {
             let d = dictation::get(app);

@@ -74,12 +74,23 @@ pub async fn list_microphones() -> Result<Vec<audio::Microphone>, String> {
 }
 
 #[tauri::command]
-pub async fn test_microphone(app: AppHandle, microphone: String, test_id: String) -> Result<audio::MicrophoneTestResult, String> {
+pub async fn test_microphone(
+    app: AppHandle,
+    microphone: String,
+    test_id: String,
+) -> Result<audio::MicrophoneTestResult, String> {
     let test = dictation::get(&app).begin_mic_test(test_id.clone())?;
     let event_id = test_id.clone();
-    blocking(move || audio::test_microphone(&microphone, test, move |level| {
-        let _ = app.emit_to("settings", "microphone://test-level", serde_json::json!({ "testId": event_id, "level": level }));
-    })).await?
+    blocking(move || {
+        audio::test_microphone(&microphone, test, move |level| {
+            let _ = app.emit_to(
+                "settings",
+                "microphone://test-level",
+                serde_json::json!({ "testId": event_id, "level": level }),
+            );
+        })
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -236,13 +247,66 @@ pub fn clear_ai_context() {
 
 /// The user's answer to «Добавить в словарь?». Accepted pairs are marked as learned.
 #[tauri::command]
-pub fn answer_suggestion(app: AppHandle, accept: bool, from: String, to: String) -> Result<(), String> {
+pub fn answer_suggestion(
+    app: AppHandle,
+    accept: bool,
+    from: String,
+    to: String,
+) -> Result<(), String> {
     crate::hud::end_suggestion(&app);
     if !accept {
         return Ok(());
     }
     let mut s = settings::current(&app);
-    s.dictionary.retain(|d| d.from.to_lowercase() != from.to_lowercase());
-    s.dictionary.push(crate::settings::DictEntry { from, to, learned: true });
+    s.dictionary
+        .retain(|d| d.from.to_lowercase() != from.to_lowercase());
+    s.dictionary.push(crate::settings::DictEntry {
+        from,
+        to,
+        learned: true,
+    });
     commit(&app, &s)
+}
+
+// ---- meetings ----
+
+#[tauri::command]
+pub fn meeting_status() -> crate::meeting::Status {
+    crate::meeting::status()
+}
+
+#[tauri::command]
+pub async fn start_meeting(app: AppHandle) -> Result<crate::meeting::Status, String> {
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::meeting::start(&a))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(crate::meeting::status())
+}
+
+/// Returns at once: finishing recognition of the last seconds and the summary run in the background.
+#[tauri::command]
+pub fn stop_meeting(app: AppHandle) {
+    std::thread::spawn(move || {
+        if let Err(e) = crate::meeting::stop(&app) {
+            log::error!("stop meeting: {e}");
+        }
+    });
+}
+
+#[tauri::command]
+pub async fn list_meetings(app: AppHandle) -> Vec<crate::meeting::MeetingFile> {
+    tauri::async_runtime::spawn_blocking(move || crate::meeting::list(&app))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn meetings_folder(app: AppHandle) -> String {
+    crate::meeting::folder(&app).to_string_lossy().into()
+}
+
+#[tauri::command]
+pub fn open_meeting(app: AppHandle, path: Option<String>) -> Result<(), String> {
+    crate::meeting::open(&app, path.as_deref())
 }

@@ -1,6 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useApplyTheme } from "../../app/theme";
-import { api } from "../../shared/api";
+import { api, listen } from "../../shared/api";
 import {
   Button,
   IconClock,
@@ -24,6 +24,9 @@ import { GeneralSection } from "./general/GeneralSection";
 import { HistorySection } from "./history/HistorySection";
 import { useHistory } from "./history/useHistory";
 import { IndicatorSection } from "./indicator/IndicatorSection";
+import { MeetingsIcon } from "./meetings/MeetingsIcon";
+import { MeetingsSection } from "./meetings/MeetingsSection";
+import { useMeeting } from "./meetings/useMeeting";
 import { MicrophoneIcon, MicrophoneSection } from "./microphone/MicrophoneSection";
 import type { SectionProps } from "./Section";
 import { useDictationError } from "./useDictationError";
@@ -31,7 +34,15 @@ import "./settings.css";
 
 const COLLAPSED_KEY = "dictt.sidebar.collapsed";
 
-type Id = "general" | "indicator" | "microphone" | "ai" | "history" | "dictionary" | "about";
+type Id =
+  | "general"
+  | "indicator"
+  | "microphone"
+  | "meetings"
+  | "ai"
+  | "history"
+  | "dictionary"
+  | "about";
 
 export function SettingsWindow() {
   const { settings, update } = useSettings();
@@ -39,8 +50,20 @@ export function SettingsWindow() {
   const updater = useUpdater();
   const history = useHistory("dictated");
   const copied = useHistory("copied");
+  const meeting = useMeeting();
   useApplyTheme();
   const [active, setActive] = useState<Id>("general");
+  // из меню dictt: первая запись встречи и ошибки записи открывают раздел «Встречи»
+  useEffect(() => {
+    let dead = false;
+    const offs: (() => void)[] = [];
+    for (const name of ["meeting://consent", "meeting://error"] as const)
+      listen(name, () => setActive("meetings")).then((u) => (dead ? u() : offs.push(u)));
+    return () => {
+      dead = true;
+      for (const u of offs) u();
+    };
+  }, []);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1");
   const toggleCollapsed = (v: boolean) => {
     setCollapsed(v);
@@ -74,6 +97,18 @@ export function SettingsWindow() {
           {item("general", "Основное", <IconSliders />)}
           {item("indicator", "Индикатор", <IconScreen />)}
           {item("microphone", "Микрофон", <MicrophoneIcon />)}
+        </SideGroup>
+        <SideGroup title="Запись">
+          {item(
+            "meetings",
+            "Встречи",
+            <MeetingsIcon />,
+            meeting.status.recording ? (
+              <span className="dot-rec" role="img" aria-label="Идёт запись" />
+            ) : (
+              meeting.files.length || undefined
+            ),
+          )}
         </SideGroup>
         <SideGroup title="Текст">
           {item(
@@ -116,6 +151,7 @@ export function SettingsWindow() {
         {active === "general" && <GeneralSection {...props} />}
         {active === "indicator" && <IndicatorSection {...props} />}
         {active === "microphone" && <MicrophoneSection {...props} />}
+        {active === "meetings" && <MeetingsSection {...props} meeting={meeting} />}
         {active === "ai" && <AiSection {...props} />}
         {active === "history" && <HistorySection {...props} history={history} copied={copied} />}
         {active === "dictionary" && <DictionarySection {...props} />}
