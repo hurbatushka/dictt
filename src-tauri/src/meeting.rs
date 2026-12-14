@@ -666,10 +666,15 @@ mod tests {
 
     /// Plays a phrase through the speakers and reads it back from the system audio.
     /// macOS asks for «Запись системного звука» the first time.
+    /// `DICTT_SYSTEM_AUDIO=1 cargo test system_audio -- --include-ignored --nocapture`
     #[test]
     #[ignore = "plays sound, needs the models and the system audio permission"]
     #[cfg(target_os = "macos")]
     fn system_audio_transcribes_what_plays() {
+        // CI machines have no speakers and no permission: run by hand, DICTT_SYSTEM_AUDIO=1
+        if std::env::var("DICTT_SYSTEM_AUDIO").is_err() {
+            return;
+        }
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
         crate::asr::load_files(&root.join("en-ru-uk.tzf"), &root.join("silero_vad.onnx"))
             .expect("models");
