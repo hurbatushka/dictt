@@ -89,16 +89,26 @@ fn sync(typed: &mut Vec<char>, target: &str) -> Result<(), String> {
     let want: Vec<char> = target.chars().collect();
     let keep = common_prefix(typed, &want);
     let erase = typed.len() - keep;
-    if erase > 0 {
-        backspace(erase)?;
-        typed.truncate(keep);
-    }
-    if keep < want.len() {
+    #[cfg(target_os = "windows")]
+    {
         let add: String = want[keep..].iter().collect();
-        type_text(&add)?;
-        typed.extend_from_slice(&want[keep..]);
+        crate::windows_input::replace(erase, &add)?;
+        *typed = want;
+        Ok(())
     }
-    Ok(())
+    #[cfg(not(target_os = "windows"))]
+    {
+        if erase > 0 {
+            backspace(erase)?;
+            typed.truncate(keep);
+        }
+        if keep < want.len() {
+            let add: String = want[keep..].iter().collect();
+            type_text(&add)?;
+            typed.extend_from_slice(&want[keep..]);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -148,28 +158,6 @@ mod os {
     }
 }
 
-#[cfg(target_os = "windows")]
-mod os {
-    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-
-    fn enigo() -> Result<Enigo, String> {
-        Enigo::new(&Settings::default()).map_err(|e| e.to_string())
-    }
-
-    pub fn backspace(n: usize) -> Result<(), String> {
-        let mut e = enigo()?;
-        for _ in 0..n {
-            e.key(Key::Backspace, Direction::Click)
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-
-    pub fn type_text(text: &str) -> Result<(), String> {
-        enigo()?.text(text).map_err(|e| e.to_string())
-    }
-}
-
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod os {
     pub fn backspace(_n: usize) -> Result<(), String> {
@@ -180,6 +168,7 @@ mod os {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 use os::{backspace, type_text};
 
 #[cfg(test)]

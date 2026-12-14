@@ -3,6 +3,11 @@
 #[path = "../src/hotkey/windows.rs"]
 mod keyboard;
 
+#[allow(dead_code)]
+#[cfg(target_os = "windows")]
+#[path = "../src/windows_input.rs"]
+mod windows_input;
+
 #[cfg(target_os = "windows")]
 fn is_hotkey(_: u32) -> bool {
     false

@@ -260,15 +260,7 @@ fn press_paste() -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn press_paste() -> Result<(), String> {
-    use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-    let mut e = Enigo::new(&Settings::default()).map_err(|e| e.to_string())?;
-    e.key(Key::Control, Direction::Press)
-        .map_err(|e| e.to_string())?;
-    let r = e
-        .key(Key::Other(0x56), Direction::Click)
-        .map_err(|e| e.to_string());
-    let _ = e.key(Key::Control, Direction::Release);
-    r
+    crate::windows_input::paste()
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
