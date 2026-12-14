@@ -19,6 +19,7 @@ static FALLBACK_USED: AtomicBool = AtomicBool::new(false);
 struct KeyState {
     down: AtomicBool,
     injected: AtomicBool,
+    suspended: AtomicBool,
 }
 
 impl KeyState {
@@ -26,14 +27,23 @@ impl KeyState {
         Self {
             down: AtomicBool::new(false),
             injected: AtomicBool::new(false),
+            suspended: AtomicBool::new(false),
         }
     }
 
     fn physical(&self, down: bool) -> bool {
+        self.suspended.store(false, Ordering::Relaxed);
         self.down.swap(down, Ordering::Relaxed) != down
     }
 
     fn poll(&self, down: bool) -> bool {
+        if self.suspended.load(Ordering::Relaxed) {
+            // Recover even if Windows dropped the hook before the restore event.
+            if down == self.down.load(Ordering::Relaxed) {
+                self.suspended.store(false, Ordering::Relaxed);
+            }
+            return false;
+        }
         if self.injected.load(Ordering::Relaxed) {
             if !down {
                 self.injected.store(false, Ordering::Relaxed);
@@ -52,6 +62,9 @@ fn emit(code: u32, down: bool) {
 
 fn poll_keys() {
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let Some(_input_guard) = crate::windows_input::poll_guard() else {
+        return;
+    };
     let mut changes = Vec::new();
     for code in super::poll_keys() {
         let Some(key) = KEYS.get(code as usize) else {
@@ -96,7 +109,15 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         };
         if injected || altgr_ctrl {
             if let (Some(key), Some(down)) = (KEYS.get(info.vkCode as usize), down) {
-                key.injected.store(down, Ordering::Relaxed);
+                if injected && info.dwExtraInfo == crate::windows_input::MODIFIER_TAG
+                    && crate::windows_input::is_modifier(info.vkCode)
+                {
+                    // This batch temporarily releases and restores held modifiers.
+                    // Preserve physical hotkey state until the real release arrives.
+                    key.suspended.store(!down, Ordering::Relaxed);
+                } else {
+                    key.injected.store(down, Ordering::Relaxed);
+                }
             }
             return unsafe { CallNextHookEx(None, code, wparam, lparam) };
         }
@@ -296,6 +317,17 @@ pub fn label(code: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temporary_modifier_release_does_not_stop_hold_dictation() {
+        let key = KeyState::new();
+        assert!(key.physical(true));
+        key.suspended.store(true, Ordering::Relaxed);
+        assert!(!key.poll(false));
+        assert!(!key.poll(true));
+        assert!(!key.suspended.load(Ordering::Relaxed));
+        assert!(key.physical(false));
+    }
 
     #[test]
     fn polling_recovers_a_missing_press_and_release() {

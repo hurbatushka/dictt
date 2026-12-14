@@ -16,6 +16,8 @@ mod permissions;
 mod settings;
 mod tray;
 mod updater;
+#[cfg(target_os = "windows")]
+mod windows_input;
 
 use hotkey::Action;
 use settings::SettingsState;
