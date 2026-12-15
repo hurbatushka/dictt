@@ -40,7 +40,9 @@ fn with<T>(app: &AppHandle, f: impl FnOnce(&mut Stats) -> T) -> T {
 }
 
 pub fn count_words(text: &str) -> u64 {
-    text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count() as u64
+    text.split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .count() as u64
 }
 
 fn add(s: &mut Stats, day: &str, words: u64, spoke: Duration) {
@@ -71,7 +73,9 @@ pub fn record(app: &AppHandle, text: &str, spoke: Duration) {
         }
         let tmp = p.with_extension("json.tmp");
         if let Ok(json) = serde_json::to_string(&snapshot)
-            && std::fs::write(&tmp, json).and_then(|_| std::fs::rename(&tmp, &p)).is_err()
+            && std::fs::write(&tmp, json)
+                .and_then(|_| std::fs::rename(&tmp, &p))
+                .is_err()
         {
             log::warn!("stats write failed");
         }
@@ -95,7 +99,12 @@ mod tests {
     fn keeps_totals_and_recent_days() {
         let mut s = Stats::default();
         for d in 0..70 {
-            add(&mut s, &format!("2026-{:02}-{:02}", 1 + d / 28, 1 + d % 28), 10, Duration::from_secs(3));
+            add(
+                &mut s,
+                &format!("2026-{:02}-{:02}", 1 + d / 28, 1 + d % 28),
+                10,
+                Duration::from_secs(3),
+            );
         }
         assert_eq!(s.words, 700);
         assert_eq!(s.dictations, 70);

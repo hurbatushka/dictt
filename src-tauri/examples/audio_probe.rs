@@ -32,7 +32,9 @@ fn try_stream<T: SizedSample>(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--selected") {
         let devices = recorder::microphones()?;
-        for device in &devices { println!("available microphone: {}", device.name); }
+        for device in &devices {
+            println!("available microphone: {}", device.name);
+        }
         let device = devices.first().ok_or("No microphone")?;
         println!("opening selected microphone: {}", device.name);
         let count = Arc::new(AtomicUsize::new(0));

@@ -123,7 +123,10 @@ mod tests {
     fn own_writes_are_skipped_once() {
         mark_own("пример текста dictt");
         assert!(take_own("пример текста dictt"));
-        assert!(!take_own("пример текста dictt"), "the user copying it again is kept");
+        assert!(
+            !take_own("пример текста dictt"),
+            "the user copying it again is kept"
+        );
         assert!(!take_own("что-то другое"));
     }
 

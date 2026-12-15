@@ -51,11 +51,25 @@ fn norm(s: &str) -> String {
 
 /// The replaced words when `b` is `a` with one to three words changed.
 fn word_change(a: &str, b: &str) -> Option<Suggestion> {
-    let wa: Vec<&str> = a.split_whitespace().map(clean).filter(|w| !w.is_empty()).collect();
-    let wb: Vec<&str> = b.split_whitespace().map(clean).filter(|w| !w.is_empty()).collect();
+    let wa: Vec<&str> = a
+        .split_whitespace()
+        .map(clean)
+        .filter(|w| !w.is_empty())
+        .collect();
+    let wb: Vec<&str> = b
+        .split_whitespace()
+        .map(clean)
+        .filter(|w| !w.is_empty())
+        .collect();
     let p = wa.iter().zip(&wb).take_while(|(x, y)| x == y).count();
     let max_s = wa.len().min(wb.len()) - p;
-    let s = wa.iter().rev().zip(wb.iter().rev()).take(max_s).take_while(|(x, y)| x == y).count();
+    let s = wa
+        .iter()
+        .rev()
+        .zip(wb.iter().rev())
+        .take(max_s)
+        .take_while(|(x, y)| x == y)
+        .count();
     let (ma, mb) = (&wa[p..wa.len() - s], &wb[p..wb.len() - s]);
     if !(1..=3).contains(&ma.len()) || !(1..=3).contains(&mb.len()) {
         return None;
@@ -69,14 +83,20 @@ fn word_change(a: &str, b: &str) -> Option<Suggestion> {
     if from.to_lowercase() == to.to_lowercase() && from.chars().skip(1).eq(to.chars().skip(1)) {
         return None;
     }
-    Some(Suggestion { from: from.to_lowercase(), to })
+    Some(Suggestion {
+        from: from.to_lowercase(),
+        to,
+    })
 }
 
 /// The correction inside `after`, if the inserted text in `before` was edited in place.
 pub fn find_edit(inserted: &str, before: &str, after: &str) -> Option<Suggestion> {
     let i = before.rfind(inserted)?;
     let (prefix, suffix) = (&before[..i], &before[i + inserted.len()..]);
-    if !after.starts_with(prefix) || !after.ends_with(suffix) || after.len() < prefix.len() + suffix.len() {
+    if !after.starts_with(prefix)
+        || !after.ends_with(suffix)
+        || after.len() < prefix.len() + suffix.len()
+    {
         return None;
     }
     word_change(inserted, &after[prefix.len()..after.len() - suffix.len()])
@@ -95,7 +115,13 @@ struct Tracker {
 
 impl Tracker {
     fn new(inserted: String, before: String) -> Self {
-        Tracker { inserted, last: before.clone(), before, changed_at: Instant::now(), best: None }
+        Tracker {
+            inserted,
+            last: before.clone(),
+            before,
+            changed_at: Instant::now(),
+            best: None,
+        }
     }
 
     /// Takes a new reading of the field.
@@ -129,8 +155,17 @@ mod field {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXUIElementCreateSystemWide() -> *const c_void;
-        fn AXUIElementCopyAttributeValue(el: *const c_void, attr: CFStringRef, value: *mut CFTypeRef) -> i32;
-        fn AXUIElementSetAttributeValue(el: *const c_void, attr: CFStringRef, value: CFTypeRef) -> i32;
+        fn AXUIElementCopyAttributeValue(
+            el: *const c_void,
+            attr: CFStringRef,
+            value: *mut CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetAttributeValue(
+            el: *const c_void,
+            attr: CFStringRef,
+            value: CFTypeRef,
+        ) -> i32;
+        fn AXUIElementSetMessagingTimeout(el: *const c_void, seconds: f32) -> i32;
         fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> bool;
         fn CFGetTypeID(cf: CFTypeRef) -> usize;
         fn CFStringGetTypeID() -> usize;
@@ -164,7 +199,11 @@ mod field {
                 if let Some(app) = attr(sys, "AXFocusedApplication") {
                     let key = CFString::new("AXManualAccessibility");
                     let yes = CFBoolean::true_value();
-                    AXUIElementSetAttributeValue(app, key.as_concrete_TypeRef(), yes.as_CFTypeRef());
+                    AXUIElementSetAttributeValue(
+                        app,
+                        key.as_concrete_TypeRef(),
+                        yes.as_CFTypeRef(),
+                    );
                     CFRelease(app);
                 }
                 CFRelease(sys);
@@ -179,6 +218,20 @@ mod field {
                 let el = attr(sys, "AXFocusedUIElement");
                 CFRelease(sys);
                 el.map(Field)
+            }
+        }
+
+        /// The selected text of a field; a hung app answers within a short timeout or not at all.
+        pub fn selected(&self, el: &Field) -> Option<String> {
+            // SAFETY: el is a live AXUIElement; v is a +1 CFTypeRef, wrapped only when a string.
+            unsafe {
+                AXUIElementSetMessagingTimeout(el.0, 0.3);
+                let v = attr(el.0, "AXSelectedText")?;
+                if CFGetTypeID(v) != CFStringGetTypeID() {
+                    CFRelease(v);
+                    return None;
+                }
+                Some(CFString::wrap_under_create_rule(v as CFStringRef).to_string())
             }
         }
 
@@ -203,7 +256,8 @@ mod field {
 #[cfg(target_os = "windows")]
 mod field {
     use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
     };
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
@@ -258,15 +312,46 @@ mod field {
                 if f.0.CurrentIsPassword().is_ok_and(|p| p.as_bool()) {
                     return None;
                 }
-                if let Ok(p) = f.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                if let Ok(p) =
+                    f.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                     && let Ok(v) = p.CurrentValue()
                     && !v.is_empty()
                 {
                     return Some(v.to_string());
                 }
-                let p = f.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?;
-                let text = p.DocumentRange().ok()?.GetText(super::MAX_FIELD as i32 + 1).ok()?;
+                let p =
+                    f.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                        .ok()?;
+                let text = p
+                    .DocumentRange()
+                    .ok()?
+                    .GetText(super::MAX_FIELD as i32 + 1)
+                    .ok()?;
                 Some(text.to_string())
+            }
+        }
+
+        /// The selected text (Text pattern); edit boxes without it give nothing.
+        pub fn selected(&self, f: &Field) -> Option<String> {
+            // SAFETY: COM calls on live interfaces owned by this thread.
+            unsafe {
+                if f.0.CurrentIsPassword().is_ok_and(|p| p.as_bool()) {
+                    return None;
+                }
+                let p =
+                    f.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                        .ok()?;
+                let ranges = p.GetSelection().ok()?;
+                let mut out = String::new();
+                for i in 0..ranges.Length().ok()? {
+                    out += &ranges
+                        .GetElement(i)
+                        .ok()?
+                        .GetText(super::MAX_FIELD as i32 + 1)
+                        .ok()?
+                        .to_string();
+                }
+                Some(out)
             }
         }
     }
@@ -289,7 +374,25 @@ mod field {
         pub fn value(&self, _f: &Field) -> Option<String> {
             None
         }
+        pub fn selected(&self, _f: &Field) -> Option<String> {
+            None
+        }
     }
+}
+
+/// The text selected in the focused field, if any: what «правка выделенного» changes.
+/// Runs on its own thread so a hung app can't hold dictation up for more than a moment.
+pub fn selection() -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let text = field::Reader::new().and_then(|r| {
+            let f = r.focused()?;
+            r.selected(&f)
+        });
+        let _ = tx.send(text);
+    });
+    let text = rx.recv_timeout(Duration::from_millis(400)).ok().flatten()?;
+    (!text.trim().is_empty() && text.chars().count() <= MAX_FIELD).then_some(text)
 }
 
 /// Watches the focused field after an insertion and offers a dictionary entry for a correction.
@@ -297,53 +400,63 @@ pub fn watch(app: &AppHandle, inserted: String) {
     let generation = GEN.fetch_add(1, Ordering::Relaxed) + 1;
     let live = move || GEN.load(Ordering::Relaxed) == generation;
     let app = app.clone();
-    let _ = std::thread::Builder::new().name("dictt-learn".into()).spawn(move || {
-        let Some(r) = field::Reader::new() else { return };
-        let inserted = norm(inserted.trim());
-        let read = |f: &field::Field| r.value(f).map(|v| norm(&v));
-
-        // wait until the field shows what was inserted
-        let shown = Instant::now();
-        let (el, before) = loop {
-            std::thread::sleep(POLL);
-            if !live() {
+    let _ = std::thread::Builder::new()
+        .name("dictt-learn".into())
+        .spawn(move || {
+            let Some(r) = field::Reader::new() else {
                 return;
-            }
-            if let Some(el) = r.focused()
-                && let Some(v) = read(&el)
-                && v.contains(&inserted)
-            {
-                break (el, v);
-            }
-            if shown.elapsed() > APPEAR {
-                log::info!("learn: the field's text cannot be read here");
-                return;
-            }
-        };
-        if before.len() > MAX_FIELD {
-            log::info!("learn: the field is too big to follow");
-            return;
-        }
-
-        let mut t = Tracker::new(inserted, before);
-        let started = Instant::now();
-        while started.elapsed() < WATCH && !t.settled() {
-            std::thread::sleep(POLL);
-            if !live() {
-                return;
-            }
-            // the user moved on to another field or window
-            let Some(v) = r.focused().filter(|f| r.same(f, &el)).and_then(|_| read(&el)) else {
-                break;
             };
-            t.see(v);
-        }
-        match t.best {
-            Some(s) => offer(&app, s),
-            None if t.last != t.before => log::info!("learn: the edit is not a word correction"),
-            None => {}
-        }
-    });
+            let inserted = norm(inserted.trim());
+            let read = |f: &field::Field| r.value(f).map(|v| norm(&v));
+
+            // wait until the field shows what was inserted
+            let shown = Instant::now();
+            let (el, before) = loop {
+                std::thread::sleep(POLL);
+                if !live() {
+                    return;
+                }
+                if let Some(el) = r.focused()
+                    && let Some(v) = read(&el)
+                    && v.contains(&inserted)
+                {
+                    break (el, v);
+                }
+                if shown.elapsed() > APPEAR {
+                    log::info!("learn: the field's text cannot be read here");
+                    return;
+                }
+            };
+            if before.len() > MAX_FIELD {
+                log::info!("learn: the field is too big to follow");
+                return;
+            }
+
+            let mut t = Tracker::new(inserted, before);
+            let started = Instant::now();
+            while started.elapsed() < WATCH && !t.settled() {
+                std::thread::sleep(POLL);
+                if !live() {
+                    return;
+                }
+                // the user moved on to another field or window
+                let Some(v) = r
+                    .focused()
+                    .filter(|f| r.same(f, &el))
+                    .and_then(|_| read(&el))
+                else {
+                    break;
+                };
+                t.see(v);
+            }
+            match t.best {
+                Some(s) => offer(&app, s),
+                None if t.last != t.before => {
+                    log::info!("learn: the edit is not a word correction")
+                }
+                None => {}
+            }
+        });
 }
 
 fn offer(app: &AppHandle, s: Suggestion) {
@@ -365,26 +478,43 @@ mod tests {
     use super::*;
 
     fn s(from: &str, to: &str) -> Option<Suggestion> {
-        Some(Suggestion { from: from.into(), to: to.into() })
+        Some(Suggestion {
+            from: from.into(),
+            to: to.into(),
+        })
     }
 
     #[test]
     fn word_fixed_in_place() {
         let ins = "Открой ёдеск и создай задачу.";
         assert_eq!(
-            find_edit(ins, &format!("Привет. {ins} Ок"), "Привет. Открой Yodesk и создай задачу. Ок"),
+            find_edit(
+                ins,
+                &format!("Привет. {ins} Ок"),
+                "Привет. Открой Yodesk и создай задачу. Ок"
+            ),
             s("ёдеск", "Yodesk")
         );
     }
 
     #[test]
     fn two_words_into_one() {
-        assert_eq!(find_edit("зайди в джи хаб", "зайди в джи хаб", "зайди в GitHub"), s("джи хаб", "GitHub"));
+        assert_eq!(
+            find_edit("зайди в джи хаб", "зайди в джи хаб", "зайди в GitHub"),
+            s("джи хаб", "GitHub")
+        );
     }
 
     #[test]
     fn ignores_rewrites_and_case() {
-        assert_eq!(find_edit("привет как дела у тебя", "привет как дела у тебя", "совсем другой текст тут вот"), None);
+        assert_eq!(
+            find_edit(
+                "привет как дела у тебя",
+                "привет как дела у тебя",
+                "совсем другой текст тут вот"
+            ),
+            None
+        );
         assert_eq!(find_edit("привет мир", "привет мир", "Привет мир"), None);
         assert_eq!(find_edit("abc", "abc", "zzz abc"), None);
     }

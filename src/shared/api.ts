@@ -26,6 +26,7 @@ export type UpdateInfo = {
 
 export type RunningApp = { id: string; name: string };
 export type BuiltinMode = { id: string; name: string; prompt: string };
+export type Lang = { code: string; name: string };
 export type Stats = {
   words: number;
   dictations: number;
@@ -96,7 +97,10 @@ type Commands = {
   list_ai_models: { args: { provider: AiProvider; baseUrl?: string }; ret: string[] };
   test_ai: { args: undefined; ret: AiTestResult };
   running_apps: { args: undefined; ret: RunningApp[] };
+  app_from_path: { args: { path: string }; ret: RunningApp | null };
+  choose_app: { args: undefined; ret: RunningApp | null };
   ai_builtin_modes: { args: undefined; ret: BuiltinMode[] };
+  translate_languages: { args: undefined; ret: Lang[] };
   get_stats: { args: undefined; ret: Stats };
   pending_update: { args: undefined; ret: UpdateInfo | null };
   clear_ai_context: { args: undefined; ret: undefined };
@@ -363,8 +367,14 @@ const fallbacks: {
   install_update: async () => {},
   set_ai_key: async () => {},
   has_ai_key: async () => false,
-  list_ai_models: async () => [],
+  list_ai_models: async () => ["llama3.1:8b", "qwen2.5:72b", "deepseek-r1:7b"],
   test_ai: async () => ({ ok: false, ms: 0, message: "Только в приложении" }),
+  app_from_path: async ({ path }) => {
+    const file = path.split(/[\\/]/).pop() ?? "";
+    const m = file.match(/^(.+)\.(app|exe)$/i);
+    return m ? { id: file.toLowerCase(), name: m[1] } : null;
+  },
+  choose_app: async () => ({ id: "org.telegram.desktop", name: "Telegram" }),
   running_apps: async () => [
     { id: "com.apple.mail", name: "Почта" },
     { id: "ru.keepcoder.Telegram", name: "Telegram" },
@@ -397,6 +407,20 @@ const fallbacks: {
       prompt:
         "Человек надиктовал задачу для ИИ-агента как поток мыслей. Преврати это в чёткую постановку: цель, требования, «Готово, когда:».",
     },
+    {
+      id: "translate",
+      name: "Перевести",
+      prompt:
+        "Переведи текст на {язык} язык. Пиши естественно, как написал бы носитель языка: сохрани смысл, тон и форматирование, убери слова-паразиты и повторы.",
+    },
+  ],
+  translate_languages: async () => [
+    { code: "en", name: "английский" },
+    { code: "ru", name: "русский" },
+    { code: "de", name: "немецкий" },
+    { code: "fr", name: "французский" },
+    { code: "es", name: "испанский" },
+    { code: "zh", name: "китайский" },
   ],
   get_stats: async () => {
     const days: Record<string, number> = {};
@@ -439,6 +463,17 @@ export async function getAppVersion(): Promise<string> {
   return getVersion();
 }
 
+/** Файлы, перетащенные в окно: пути и подсветка зоны, пока их держат над окном. */
+export async function onFileDrop(cb: (e: { over: boolean; paths?: string[] }) => void) {
+  if (!inTauri()) return () => {};
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview().onDragDropEvent(({ payload: p }) => {
+    if (p.type === "enter" || p.type === "over") cb({ over: true });
+    else if (p.type === "leave") cb({ over: false });
+    else cb({ over: false, paths: p.paths });
+  });
+}
+
 export const api = {
   listMicrophones: () => invoke("list_microphones"),
   testMicrophone: (microphone: string, testId: string) =>
@@ -466,7 +501,10 @@ export const api = {
   checkUpdate: () => invoke("check_update"),
   pendingUpdate: () => invoke("pending_update"),
   runningApps: () => invoke("running_apps"),
+  appFromPath: (path: string) => invoke("app_from_path", { path }),
+  chooseApp: () => invoke("choose_app"),
   aiBuiltinModes: () => invoke("ai_builtin_modes"),
+  translateLanguages: () => invoke("translate_languages"),
   getStats: () => invoke("get_stats"),
   installUpdate: () => invoke("install_update"),
   setAiKey: (provider: AiProvider, key: string) => invoke("set_ai_key", { provider, key }),

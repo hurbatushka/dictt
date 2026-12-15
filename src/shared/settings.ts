@@ -51,6 +51,14 @@ export type AiSettings = {
   baseUrl: string;
   /** учитывать недавние фразы */
   context: boolean;
+  /** выделенный текст при начале диктовки меняется по просьбе голосом */
+  edit: boolean;
+  translate: {
+    /** язык режима «Перевести», код из translate_languages */
+    to: string;
+    /** «Переведи на английский …» в начале речи переводит эту фразу */
+    phrase: boolean;
+  };
 };
 
 type MeetingsSettings = {
@@ -124,6 +132,8 @@ export const DEFAULT_SETTINGS: Settings = {
     model: "",
     baseUrl: "",
     context: true,
+    edit: true,
+    translate: { to: "en", phrase: true },
   },
   historyEnabled: true,
   clipboardHistory: true,

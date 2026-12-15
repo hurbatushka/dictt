@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getAppVersion } from "../../../shared/api";
-import { Badge, Button, IconInfo, Notice, Progress, Switch, Text } from "../../../shared/ds";
+import { Callout } from "../../../shared/Callout";
+import { Badge, Button, Progress, Switch, Text } from "../../../shared/ds";
 import { RowGroup } from "../RowGroup";
 import type { SectionProps } from "../Section";
 import { Markdown } from "./Markdown";
@@ -62,7 +63,9 @@ export function UpdatesBlock({
       <Status u={u} />
       {u.installing && <Progress value={pct} showValue label="Скачиваю обновление" />}
       {u.error && (
-        <Notice icon={<IconInfo />} title="Не получилось обновить" description={u.error} />
+        <Callout tone="warn" title="Не получилось обновить">
+          {u.error}
+        </Callout>
       )}
       <div>
         {available ? (

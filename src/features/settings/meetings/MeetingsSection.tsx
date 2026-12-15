@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../../shared/api";
-import { Button, IconInfo, IconSearch, Input, Notice, Switch, Text } from "../../../shared/ds";
+import { Callout } from "../../../shared/Callout";
+import { Button, IconSearch, Input, Switch, Text } from "../../../shared/ds";
 import { RowGroup } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import type { MeetingApi } from "./useMeeting";
@@ -102,10 +103,9 @@ export function MeetingsSection({
       lead="Записывает созвоны и встречи и сохраняет расшифровку в Markdown: кто что сказал и когда, а сверху — краткий итог, решения и задачи. Распознавание идёт на этом компьютере."
     >
       {(!m.consentSeen || consentAsked) && (
-        <Notice
-          icon={<IconInfo />}
+        <Callout
+          tone="warn"
           title="Предупредите собеседников"
-          description="Записывать разговор можно только с ведома всех участников. Скажите в начале встречи, что ведёте запись."
           action={
             !m.consentSeen && (
               <Button
@@ -117,7 +117,10 @@ export function MeetingsSection({
               </Button>
             )
           }
-        />
+        >
+          Записывать разговор можно только с ведома всех участников. Скажите в начале встречи, что
+          ведёте запись.
+        </Callout>
       )}
 
       <div className="mt__rec" data-state={state}>
@@ -155,7 +158,9 @@ export function MeetingsSection({
 
       {error && (
         <div role="alert">
-          <Notice icon={<IconInfo />} title="Запись не началась" description={error} />
+          <Callout tone="warn" title="Запись не началась">
+            {error}
+          </Callout>
         </div>
       )}
 

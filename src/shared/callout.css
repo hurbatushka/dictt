@@ -1,0 +1,48 @@
+.callout {
+  --callout-tint: var(--art-fg-3);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--art-radius-lg, 14px);
+  border: 1px solid var(--art-border-subtle);
+  background: var(--art-bg-raised);
+  color: var(--art-fg);
+}
+.callout[data-tone="warn"] {
+  --callout-tint: var(--art-accent);
+  border-color: color-mix(in srgb, var(--art-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--art-accent) 9%, var(--art-bg-raised));
+}
+.callout__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  font-size: 18px;
+  color: var(--callout-tint);
+}
+.callout[data-tone="warn"] .callout__icon {
+  color: color-mix(in srgb, var(--art-accent) 70%, var(--art-fg));
+}
+.callout__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.callout__title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.callout__text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--art-fg-2);
+}
+.callout__action {
+  margin-top: 8px;
+}

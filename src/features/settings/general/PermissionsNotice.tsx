@@ -1,5 +1,6 @@
 import { api, type PermissionKind } from "../../../shared/api";
-import { Button, IconInfo, Notice } from "../../../shared/ds";
+import { Callout } from "../../../shared/Callout";
+import { Button } from "../../../shared/ds";
 import { usePermissions } from "./usePermissions";
 
 export function PermissionsNotice() {
@@ -15,10 +16,9 @@ export function PermissionsNotice() {
 
   const what = missing.map((m) => m.name).join(", ");
   return (
-    <Notice
-      icon={<IconInfo />}
+    <Callout
+      tone="warn"
       title="Нужны разрешения"
-      description={`${what}. Без них диктовка не заработает. Если галочка у dictt уже стоит, уберите его из списка кнопкой «−» и добавьте снова.`}
       action={
         <Button
           variant="secondary"
@@ -28,6 +28,8 @@ export function PermissionsNotice() {
           Открыть настройки
         </Button>
       }
-    />
+    >
+      {`${what}. Без них диктовка не заработает. Если галочка у dictt уже стоит, уберите его из списка кнопкой «−» и добавьте снова.`}
+    </Callout>
   );
 }

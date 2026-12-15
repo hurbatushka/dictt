@@ -210,7 +210,9 @@ pub fn load(app: &AppHandle) -> (Settings, bool) {
             }
             Err(e) => {
                 log::warn!("settings.json is invalid, using defaults: {e}");
-                (Settings::default(), true)
+                // the file exists, so dictt was set up before: no first-run screen again
+                let s = Settings { onboarded: true, ..Settings::default() };
+                (s, true)
             }
         },
         Err(_) => (Settings::default(), false),

@@ -172,3 +172,92 @@
     animation: none;
   }
 }
+
+/* примеры фраз во вкладках «Правка» и «Перевод» */
+.ai__asks {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: var(--art-space-2);
+  padding: var(--art-space-4) var(--art-space-5);
+}
+.ai__ask {
+  color: var(--art-fg-2, var(--art-fg));
+}
+.ai__tabs {
+  margin-top: var(--art-space-2);
+}
+
+/* пояснение, что такое сервис */
+.ai__about {
+  max-width: 640px;
+}
+
+/* программы можно перетащить в блок «Режим по программам» */
+.ai__drop {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-2);
+}
+.ai__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--art-space-2);
+}
+.ai__drop-hint {
+  position: absolute;
+  inset: -8px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--art-accent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--art-bg) 82%, var(--art-accent));
+  color: var(--art-fg);
+  font-weight: 500;
+  pointer-events: none;
+  animation: pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* открытый список режима выходит за карточку программ, а не обрезается ей */
+.ai__apps .rg__card:has(.ai__pop) {
+  overflow: visible;
+}
+.ai__apps .rg__row:has(.ai__pop) {
+  z-index: 5;
+}
+.ai__drop:has(.ai__pop) {
+  z-index: 10;
+}
+
+/* подсказка о тяжёлой модели под выбором модели */
+.ai__weight {
+  margin-top: var(--art-space-2);
+  max-width: 640px;
+}
+
+/* «Модель ИИ»: одна на все вкладки, над ними; свёрнута в строку */
+.ai__model {
+  padding: 14px 18px;
+}
+.ai__model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--art-space-3);
+}
+.ai__model-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ai__model-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-5);
+  padding-top: var(--art-space-4);
+}

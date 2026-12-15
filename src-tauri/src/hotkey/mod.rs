@@ -96,7 +96,11 @@ impl State {
 
     fn all_held(&self) -> bool {
         let fams: HashSet<u32> = self.pressed.iter().map(|c| family(*c)).collect();
-        let main = if self.mods.is_empty() { self.pressed.contains(&self.code) } else { fams.contains(&family(self.code)) };
+        let main = if self.mods.is_empty() {
+            self.pressed.contains(&self.code)
+        } else {
+            fams.contains(&family(self.code))
+        };
         main && self.mods.iter().all(|m| fams.contains(m))
     }
 }
@@ -120,8 +124,12 @@ pub(crate) fn is_hotkey(code: u32) -> bool {
 #[cfg(target_os = "windows")]
 pub(crate) fn poll_keys() -> Vec<u32> {
     let Some(hub) = HUB.get() else { return vec![] };
-    let Ok(st) = hub.st.try_lock() else { return vec![] };
-    if st.capture.is_some() { return vec![]; }
+    let Ok(st) = hub.st.try_lock() else {
+        return vec![];
+    };
+    if st.capture.is_some() {
+        return vec![];
+    }
     let mut keys = vec![st.code];
     if !st.mods.is_empty() {
         keys.extend(&st.mods);
@@ -134,7 +142,9 @@ pub(crate) fn poll_keys() -> Vec<u32> {
             }
         }
     }
-    if st.active && st.esc_cancels { keys.push(ESC); }
+    if st.active && st.esc_cancels {
+        keys.push(ESC);
+    }
     keys.sort_unstable();
     keys.dedup();
     keys
@@ -143,7 +153,10 @@ pub(crate) fn poll_keys() -> Vec<u32> {
 pub fn start(settings: &Settings, out: impl Fn(Action) + Send + Sync + 'static) {
     log::info!(
         "hotkey configured: code {} ({}), modifiers {:?}, mode {:?}",
-        settings.hotkey.code, settings.hotkey.label, settings.hotkey.mods, settings.mode
+        settings.hotkey.code,
+        settings.hotkey.label,
+        settings.hotkey.mods,
+        settings.mode
     );
     CODE.store(settings.hotkey.code, std::sync::atomic::Ordering::Relaxed);
     let hub = Arc::new(Hub {
@@ -266,7 +279,10 @@ fn families(codes: &[u32]) -> Vec<u32> {
 
 /// A hotkey from keys pressed together: the last one is the main key, the rest are held with it.
 pub fn from_codes(codes: &[u32]) -> Hotkey {
-    let (code, mods) = codes.split_last().map(|(c, m)| (*c, m.to_vec())).unwrap_or((0, vec![]));
+    let (code, mods) = codes
+        .split_last()
+        .map(|(c, m)| (*c, m.to_vec()))
+        .unwrap_or((0, vec![]));
     let label = if mods.is_empty() {
         label(code)
     } else {
@@ -453,7 +469,10 @@ mod tests {
     fn single_key_is_exact() {
         let (h, log) = hub(ROPT, &[]);
         press(&h, &[(LOPT, true), (LOPT, false)]);
-        assert!(log.lock().unwrap().is_empty(), "left Option must not trigger right Option");
+        assert!(
+            log.lock().unwrap().is_empty(),
+            "left Option must not trigger right Option"
+        );
         press(&h, &[(ROPT, true)]);
         held_long(&h);
         press(&h, &[(ROPT, false)]);
@@ -465,7 +484,10 @@ mod tests {
         let (h, log) = hub(D, &[LCMD, LSHIFT]);
         press(&h, &[(D, true), (D, false)]);
         press(&h, &[(LCMD, true), (D, true), (D, false), (LCMD, false)]);
-        assert!(log.lock().unwrap().is_empty(), "D alone or ⌘D must not trigger ⌘⇧D");
+        assert!(
+            log.lock().unwrap().is_empty(),
+            "D alone or ⌘D must not trigger ⌘⇧D"
+        );
         press(&h, &[(RCMD, true), (LSHIFT, true), (D, true)]);
         assert_eq!(*log.lock().unwrap(), vec![Action::Start]);
         held_long(&h);
@@ -501,7 +523,14 @@ mod tests {
         press(&h, &[(LCMD, true), (LSHIFT, true), (D, true), (D, false)]);
         let k = rx.try_recv().unwrap();
         assert_eq!((k.code, k.mods.clone()), (D, vec![LCMD, LSHIFT]));
-        assert_eq!(k.label, if cfg!(target_os = "windows") { "Win + Shift + D" } else { "⌘ + ⇧ + D" });
+        assert_eq!(
+            k.label,
+            if cfg!(target_os = "windows") {
+                "Win + Shift + D"
+            } else {
+                "⌘ + ⇧ + D"
+            }
+        );
         // the rest of the release does not start anything
         press(&h, &[(LSHIFT, false), (LCMD, false)]);
     }
@@ -513,8 +542,15 @@ mod tests {
         h.st.lock().unwrap().capture = Some(tx);
         press(&h, &[(ROPT, true), (ROPT, false)]);
         let k = rx.try_recv().unwrap();
-        let expected = if cfg!(target_os = "windows") { "Правый Alt" } else { "Правый ⌥ Option" };
-        assert_eq!((k.code, k.mods.len(), k.label.as_str()), (ROPT, 0, expected));
+        let expected = if cfg!(target_os = "windows") {
+            "Правый Alt"
+        } else {
+            "Правый ⌥ Option"
+        };
+        assert_eq!(
+            (k.code, k.mods.len(), k.label.as_str()),
+            (ROPT, 0, expected)
+        );
     }
 
     #[test]

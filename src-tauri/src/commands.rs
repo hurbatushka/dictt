@@ -244,6 +244,18 @@ pub async fn running_apps() -> Result<Vec<crate::apps::App>, String> {
     blocking(crate::apps::running).await
 }
 
+/// An app from a dropped or picked file (.app, .exe, .lnk); None when it is not an app.
+#[tauri::command]
+pub async fn app_from_path(path: String) -> Result<Option<crate::apps::App>, String> {
+    blocking(move || crate::apps::from_path(&path)).await
+}
+
+/// macOS: pick an app in the system «Choose Application» dialog.
+#[tauri::command]
+pub async fn choose_app() -> Result<Option<crate::apps::App>, String> {
+    blocking(crate::apps::choose).await
+}
+
 #[derive(serde::Serialize)]
 pub struct BuiltinMode {
     id: &'static str,
@@ -257,6 +269,21 @@ pub fn ai_builtin_modes() -> Vec<BuiltinMode> {
     ai::BUILTIN
         .iter()
         .map(|&(id, name, prompt)| BuiltinMode { id, name, prompt })
+        .collect()
+}
+
+#[derive(serde::Serialize)]
+pub struct Lang {
+    code: &'static str,
+    name: &'static str,
+}
+
+/// Languages the «Перевести» mode and the spoken command know.
+#[tauri::command]
+pub fn translate_languages() -> Vec<Lang> {
+    ai::LANGS
+        .iter()
+        .map(|&(code, name, _)| Lang { code, name })
         .collect()
 }
 

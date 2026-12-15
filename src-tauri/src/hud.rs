@@ -358,7 +358,9 @@ const SUGGEST: (f64, f64) = (360.0, 64.0);
 pub fn show_suggestion(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(w) = a.get_webview_window("hud") else { return };
+        let Some(w) = a.get_webview_window("hud") else {
+            return;
+        };
         let mut s = settings::current(&a);
         s.indicator.look = "bars".into();
         s.indicator.background = Background::None;

@@ -45,6 +45,8 @@ struct Active {
     live: Option<LiveTyper>,
     /// when the microphone opened: speaking time for the stats
     started: Instant,
+    /// text selected when dictation began: the speech is a request to change it
+    selected: Option<String>,
 }
 
 struct Inner {
@@ -167,7 +169,16 @@ impl Dictation {
             return;
         }
         let s = settings::current(&self.app);
-        let live = if s.live_typing && permissions::accessibility(false) {
+        // «правка выделенного»: read what is selected before anything is typed over it
+        let selected = if s.ai.enabled && s.ai.edit && permissions::accessibility(false) {
+            crate::learn::selection()
+        } else {
+            None
+        };
+        if selected.is_some() {
+            log::info!("editing the selected text");
+        }
+        let live = if selected.is_none() && s.live_typing && permissions::accessibility(false) {
             LiveTyper::start()
         } else {
             None
@@ -201,7 +212,13 @@ impl Dictation {
         });
         match rec {
             Ok(rec) => {
-                g.active = Some(Active { rec, asr, live, started: Instant::now() });
+                g.active = Some(Active {
+                    rec,
+                    asr,
+                    live,
+                    started: Instant::now(),
+                    selected,
+                });
                 hud::show(&self.app);
                 self.set_state(&mut g, DState::Listening, None);
                 crate::sound::play(&self.app, crate::sound::Cue::Start);
@@ -247,15 +264,21 @@ impl Dictation {
         };
         let me = self.clone();
         std::thread::spawn(move || {
-            let (text, live, spoke) = match active {
-                Some(Active { rec, asr, live, started }) => {
+            let (text, live, spoke, selected) = match active {
+                Some(Active {
+                    rec,
+                    asr,
+                    live,
+                    started,
+                    selected,
+                }) => {
                     let spoke = started.elapsed();
                     drop(rec);
-                    (asr.finish(), live, spoke)
+                    (asr.finish(), live, spoke, selected)
                 }
-                None => (String::new(), None, Duration::ZERO),
+                None => (String::new(), None, Duration::ZERO, None),
             };
-            me.complete(text, live, generation, spoke);
+            me.complete(text, live, generation, spoke, selected);
         });
     }
 
@@ -265,6 +288,7 @@ impl Dictation {
         live: Option<LiveTyper>,
         generation: u64,
         spoke: Duration,
+        selected: Option<String>,
     ) {
         let s = settings::current(&self.app);
         log::info!("recognized {} chars", raw.trim().chars().count());
@@ -272,7 +296,20 @@ impl Dictation {
             .trim()
             .to_string();
         // AI post-processing runs without the lock; any failure falls back to the raw text
-        if s.ai.enabled && !text.is_empty() {
+        if let Some(sel) = selected.filter(|_| !text.is_empty()) {
+            // the speech is a request: on failure insert nothing, the selection stays as it was
+            match ai::edit(&s, &sel, &text) {
+                Ok(t) => text = t,
+                Err(e) => {
+                    log::warn!("editing the selection failed: {e}");
+                    let mut g = self.lock();
+                    if g.generation == generation {
+                        self.fail(&mut g, "Не удалось изменить выделенное");
+                    }
+                    return;
+                }
+            }
+        } else if s.ai.enabled && !text.is_empty() {
             // the app the text goes into decides the mode (Mail: a letter, Cursor: a task)
             let target = crate::apps::frontmost().map(|a| a.id);
             match ai::process(&s, &text, target.as_deref()) {

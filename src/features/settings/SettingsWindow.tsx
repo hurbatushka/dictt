@@ -9,7 +9,6 @@ import {
   IconScreen,
   IconSliders,
   IconWand,
-  Notice,
   Sidebar,
   SideGroup,
   SideItem,
@@ -33,6 +32,7 @@ import { MicrophoneIcon, MicrophoneSection } from "./microphone/MicrophoneSectio
 import type { SectionProps } from "./Section";
 import { useDictationError } from "./useDictationError";
 import "./settings.css";
+import { Callout } from "../../shared/Callout";
 
 const COLLAPSED_KEY = "dictt.sidebar.collapsed";
 
@@ -144,16 +144,17 @@ export function SettingsWindow() {
         )}
         {dictationError && (
           <div role="alert">
-            <Notice
-              icon={<IconInfo />}
+            <Callout
+              tone="warn"
               title="Ошибка диктовки"
-              description={dictationError}
               action={
                 <Button variant="secondary" size="sm" onClick={() => api.openLogs()}>
                   Открыть журнал
                 </Button>
               }
-            />
+            >
+              {dictationError}
+            </Callout>
           </div>
         )}
         {active === "general" && <GeneralSection {...props} />}

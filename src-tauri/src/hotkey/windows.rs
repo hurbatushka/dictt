@@ -109,7 +109,8 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         };
         if injected || altgr_ctrl {
             if let (Some(key), Some(down)) = (KEYS.get(info.vkCode as usize), down) {
-                if injected && info.dwExtraInfo == crate::windows_input::MODIFIER_TAG
+                if injected
+                    && info.dwExtraInfo == crate::windows_input::MODIFIER_TAG
                     && crate::windows_input::is_modifier(info.vkCode)
                 {
                     // This batch temporarily releases and restores held modifiers.

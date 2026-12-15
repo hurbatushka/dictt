@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Microphone } from "../../../shared/api";
-import { Button, IconInfo, Notice, Text } from "../../../shared/ds";
+import { Button, Text } from "../../../shared/ds";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import { LevelMeter } from "./LevelMeter";
 import { MicPicker } from "./MicPicker";
@@ -8,6 +8,7 @@ import { MicrophoneIcon as MicIcon } from "./MicrophoneIcon";
 import { Playback } from "./Playback";
 import { useMicrophoneTest } from "./useMicrophoneTest";
 import "./microphone.css";
+import { Callout } from "../../../shared/Callout";
 
 export function MicrophoneIcon() {
   return <MicIcon size={20} />;
@@ -90,11 +91,9 @@ export function MicrophoneSection({ settings, update }: SectionProps) {
         />
       </FieldBlock>
       {missing && (
-        <Notice
-          icon={<IconInfo />}
-          title="Микрофон не подключён"
-          description="Подключите его или выберите другой: без него запись не начнётся."
-        />
+        <Callout tone="warn" title="Микрофон не подключён">
+          Подключите его или выберите другой: без него запись не начнётся.
+        </Callout>
       )}
       <FieldBlock label="Проверка">
         <div className="card mic__test" data-state={status.tone}>
@@ -124,16 +123,16 @@ export function MicrophoneSection({ settings, update }: SectionProps) {
       </FieldBlock>
       {test.error && (
         <div role="alert">
-          <Notice
-            icon={<IconInfo />}
-            title="Не удалось проверить микрофон"
-            description={test.error}
-          />
+          <Callout tone="warn" title="Не удалось проверить микрофон">
+            {test.error}
+          </Callout>
         </div>
       )}
       {error && (
         <div role="alert">
-          <Notice icon={<IconInfo />} title="Не удалось получить микрофоны" description={error} />
+          <Callout tone="warn" title="Не удалось получить микрофоны">
+            {error}
+          </Callout>
         </div>
       )}
     </Section>

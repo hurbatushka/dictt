@@ -152,13 +152,18 @@ mod snapshot {
     /// Formats whose handle is a GDI object or owner-drawn, not memory that can be copied.
     #[cfg(target_os = "windows")]
     fn copyable(f: u32) -> bool {
-        !matches!(f, 2 | 3 | 9 | 14 | 0x80 | 0x82 | 0x83 | 0x8E | 0x300..=0x3FF)
+        !matches!(
+            f,
+            2 | 3 | 9 | 14 | 0x80 | 0x82 | 0x83 | 0x8E | 0x300..=0x3FF
+        )
     }
 
     #[cfg(target_os = "windows")]
     pub fn take() -> Option<Saved> {
         use windows::Win32::Foundation::{HANDLE, HGLOBAL};
-        use windows::Win32::System::DataExchange::{CloseClipboard, EnumClipboardFormats, GetClipboardData};
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, EnumClipboardFormats, GetClipboardData,
+        };
         use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
         if !open() {
             return None;
@@ -175,7 +180,9 @@ mod snapshot {
             if !copyable(f) {
                 continue;
             }
-            let Ok(h): Result<HANDLE, _> = (unsafe { GetClipboardData(f) }) else { continue };
+            let Ok(h): Result<HANDLE, _> = (unsafe { GetClipboardData(f) }) else {
+                continue;
+            };
             let g = HGLOBAL(h.0);
             let size = unsafe { GlobalSize(g) };
             total += size;
@@ -202,15 +209,21 @@ mod snapshot {
     #[cfg(target_os = "windows")]
     pub fn put(saved: Saved) {
         use windows::Win32::Foundation::{GlobalFree, HANDLE};
-        use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
-        use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+        use windows::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, SetClipboardData,
+        };
+        use windows::Win32::System::Memory::{
+            GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+        };
         if !open() {
             log::warn!("clipboard restore failed: busy");
             return;
         }
         let _ = unsafe { EmptyClipboard() };
         for (f, bytes) in saved.0 {
-            let Ok(g) = (unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) }) else { continue };
+            let Ok(g) = (unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) }) else {
+                continue;
+            };
             let ptr = unsafe { GlobalLock(g) };
             if ptr.is_null() {
                 let _ = unsafe { GlobalFree(g) };
@@ -305,7 +318,10 @@ mod snapshot_tests {
         pb.setData_forType(Some(&NSData::with_bytes(&bytes)), &png);
 
         let saved = snapshot::take().expect("picture is saved");
-        arboard::Clipboard::new().unwrap().set_text("надиктованный текст").unwrap();
+        arboard::Clipboard::new()
+            .unwrap()
+            .set_text("надиктованный текст")
+            .unwrap();
         snapshot::put(saved);
         let back = pb.dataForType(&png).map(|d| d.to_vec());
 

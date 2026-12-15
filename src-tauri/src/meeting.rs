@@ -458,12 +458,26 @@ fn numbered(d: &Doc) -> Vec<String> {
     turns(d)
         .iter()
         .enumerate()
-        .map(|(i, l)| format!("{}. [{}] {}: {}", i + 1, clock(l.start), l.who.label(), l.text))
+        .map(|(i, l)| {
+            format!(
+                "{}. [{}] {}: {}",
+                i + 1,
+                clock(l.start),
+                l.who.label(),
+                l.text
+            )
+        })
         .collect()
 }
 
 const WEEKDAYS: [&str; 7] = [
-    "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье",
+    "понедельник",
+    "вторник",
+    "среда",
+    "четверг",
+    "пятница",
+    "суббота",
+    "воскресенье",
 ];
 
 /// «понедельник, 15 декабря 2026, 14:05»
@@ -486,7 +500,9 @@ fn heard(name: &str, text: &str) -> bool {
     if n.len() < 2 {
         return false;
     }
-    let stem: String = n[..n.len().saturating_sub(2).max(3).min(n.len())].iter().collect();
+    let stem: String = n[..n.len().saturating_sub(2).max(3).min(n.len())]
+        .iter()
+        .collect();
     text.contains(&stem)
 }
 
@@ -540,7 +556,10 @@ fn participants(d: &Doc) -> String {
     if d.them && (unnamed || all.len() == 1) {
         all.push("Собеседники".into());
     }
-    let clean: Vec<String> = all.iter().map(|n| n.replace([',', '[', ']', '"'], "")).collect();
+    let clean: Vec<String> = all
+        .iter()
+        .map(|n| n.replace([',', '[', ']', '"'], ""))
+        .collect();
     format!("[{}]", clean.join(", "))
 }
 
@@ -580,7 +599,12 @@ fn render(d: &Doc) -> String {
     }
     out += "## Расшифровка\n\n";
     for (i, l) in turns(d).iter().enumerate() {
-        out += &format!("**[{}] {}:** {}\n\n", clock(l.start), speaker(d, i, l), l.text);
+        out += &format!(
+            "**[{}] {}:** {}\n\n",
+            clock(l.start),
+            speaker(d, i, l),
+            l.text
+        );
     }
     out
 }
@@ -771,7 +795,10 @@ mod tests {
         };
         name_speakers(&mut d, &notes);
         let md = render(&d);
-        assert!(md.contains("**[00:00:01] Иван:** Анна, покажешь макеты?"), "{md}");
+        assert!(
+            md.contains("**[00:00:01] Иван:** Анна, покажешь макеты?"),
+            "{md}"
+        );
         assert!(md.contains("**[00:00:10] Анна:** Да, Иван"));
         assert!(md.contains("**[00:00:30] Пётр:** Бюджет"));
         assert!(md.contains("**[00:00:40] Собеседники:** Ещё вопрос"));
@@ -780,10 +807,16 @@ mod tests {
 
     #[test]
     fn turns_are_numbered_for_the_ai() {
-        let d = doc(vec![line(Who::Me, 1.0, 2.0, "Привет."), line(Who::Them, 5.0, 6.0, "Здравствуйте.")]);
+        let d = doc(vec![
+            line(Who::Me, 1.0, 2.0, "Привет."),
+            line(Who::Them, 5.0, 6.0, "Здравствуйте."),
+        ]);
         assert_eq!(
             numbered(&d),
-            vec!["1. [00:00:01] Я: Привет.", "2. [00:00:05] Собеседники: Здравствуйте."]
+            vec![
+                "1. [00:00:01] Я: Привет.",
+                "2. [00:00:05] Собеседники: Здравствуйте."
+            ]
         );
         assert!(render(&d).contains("participants: [Я, Собеседники]\n"));
     }
