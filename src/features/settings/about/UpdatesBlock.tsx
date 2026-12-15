@@ -6,6 +6,14 @@ import type { SectionProps } from "../Section";
 import { Markdown } from "./Markdown";
 import type { Updater } from "./useUpdater";
 
+/** Из текста релиза — только «Что нового»: инструкция по скачиванию в приложении не нужна. */
+export function whatsNew(notes: string) {
+  const text = notes.split(/^##\s*Скачать.*$/m)[0] ?? "";
+  const body = text.replace(/^##\s*Что нового\s*$/m, "").trim();
+  // старые релизы без списка: там только инструкция по скачиванию
+  return body.startsWith("Скачайте установщик") ? "" : body;
+}
+
 function Status({ u }: { u: Updater }) {
   const info = u.info;
   if (!info) return <Text tone={2}>Пока не проверяли.</Text>;
@@ -21,9 +29,9 @@ function Status({ u }: { u: Updater }) {
         <Text weight="semibold">Доступна версия {info.version}</Text>
         <Badge tone="accent">новое</Badge>
       </div>
-      {info.notes && (
+      {info.notes && whatsNew(info.notes) && (
         <div className="card upd__notes">
-          <Markdown text={info.notes} />
+          <Markdown text={whatsNew(info.notes)} />
         </div>
       )}
     </div>

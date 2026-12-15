@@ -59,6 +59,10 @@ TAG="v$NEXT"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "$TAG уже есть"
 gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 && fail "Релиз $TAG уже есть на GitHub"
 echo "  $CUR → $NEXT"
+# the list of new features goes into the release and into the app's update window
+NEWS="docs/releases/$NEXT.md"
+[ -s "$NEWS" ] || fail "Напишите, что нового в $NEXT: $NEWS (список, его покажет окно обновления)"
+ok "что нового: $NEWS"
 
 say "Проверки (TypeScript, Biome, тесты Rust)"
 bunx tsc --noEmit -p . || fail "TypeScript нашёл ошибки"

@@ -18,12 +18,16 @@ jobs:
     outputs:
       id: ${{ steps.draft.outputs.id }}
     steps:
+      # docs/releases/<version>.md is the «Что нового» list: the app shows it in the update window
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docs/releases
       - id: draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-          NOTES: |
+          DOWNLOAD: |
             Скачайте установщик ниже:
             - **Mac с Apple M1–M4:** `dictt_*_aarch64.dmg`
             - **Mac с Intel:** `dictt_*_x64.dmg`
@@ -33,6 +37,12 @@ jobs:
             - **Windows:** в окне SmartScreen «Подробнее → Выполнить в любом случае».
         run: |
           set -euo pipefail
+          NEW="docs/releases/${TAG#v}.md"
+          if [ -s "$NEW" ]; then
+            NOTES="$(printf '## Что нового\n\n%s\n\n## Скачать\n\n%s' "$(cat "$NEW")" "$DOWNLOAD")"
+          else
+            NOTES="$DOWNLOAD"
+          fi
           id=$(gh api "repos/$REPO/releases" --paginate -q ".[] | select(.tag_name == \"$TAG\") | .id" | head -1)
           if [ -z "$id" ]; then
             id=$(gh api "repos/$REPO/releases" -f tag_name="$TAG" -f name="dictt $TAG" -f body="$NOTES" \

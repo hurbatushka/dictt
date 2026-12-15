@@ -204,6 +204,7 @@ impl Dictation {
                 g.active = Some(Active { rec, asr, live, started: Instant::now() });
                 hud::show(&self.app);
                 self.set_state(&mut g, DState::Listening, None);
+                crate::sound::play(&self.app, crate::sound::Cue::Start);
             }
             Err(e) => {
                 asr.cancel();
@@ -229,6 +230,7 @@ impl Dictation {
             }
         }
         self.set_state(&mut g, DState::Cancelled, None);
+        crate::sound::play(&self.app, crate::sound::Cue::Stop);
         self.schedule_hide(g.generation, 0);
     }
 
@@ -240,6 +242,7 @@ impl Dictation {
             }
             let a = g.active.take();
             self.set_state(&mut g, DState::Processing, None);
+            crate::sound::play(&self.app, crate::sound::Cue::Stop);
             (a, g.generation)
         };
         let me = self.clone();

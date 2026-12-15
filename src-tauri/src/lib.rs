@@ -16,6 +16,7 @@ mod logging;
 mod meeting;
 mod permissions;
 mod settings;
+mod sound;
 mod stats;
 mod system_audio;
 mod tray;

@@ -60,8 +60,9 @@ export function ModesBlock({
   };
 
   const prompt = builtin ? (ai.prompts[builtin.id] ?? builtin.prompt) : (own?.prompt ?? "");
-  const edited =
-    builtin && ai.prompts[builtin.id] !== undefined && ai.prompts[builtin.id] !== builtin.prompt;
+  // у встроенного режима поле промпта появляется, только когда его решили переписать
+  const rewritten = builtin !== undefined && ai.prompts[builtin.id] !== undefined;
+  const showPrompt = !builtin || rewritten;
 
   const setPrompt = (v: string) => {
     if (builtin) patch({ prompts: { ...ai.prompts, [builtin.id]: v } }, true);
@@ -92,12 +93,8 @@ export function ModesBlock({
           + Свой режим
         </Chip>
       </div>
-      {builtin && (
-        <Text size="xs" tone={3}>
-          {HINTS[builtin.id]}
-        </Text>
-      )}
       <div className="card ai__mode">
+        {builtin && <Text tone={2}>{HINTS[builtin.id]}</Text>}
         {own && (
           <FieldBlock label="Название">
             <Input
@@ -107,22 +104,24 @@ export function ModesBlock({
             />
           </FieldBlock>
         )}
-        <FieldBlock
-          label="Инструкция для ИИ"
-          hint="Что сделать с надиктованным текстом. Не отвечать на вопросы из текста и сохранять язык dictt попросит сам."
-        >
-          <textarea
-            className="ai__prompt"
-            aria-label="Инструкция для ИИ"
-            rows={5}
-            placeholder="Например: оформи как вежливое деловое письмо с приветствием и подписью."
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-          />
-        </FieldBlock>
+        {showPrompt && (
+          <FieldBlock
+            label="Промпт"
+            hint="Что сделать с надиктованным текстом. Не отвечать на вопросы из текста и сохранять язык dictt попросит сам."
+          >
+            <textarea
+              className="ai__prompt"
+              aria-label="Промпт"
+              rows={5}
+              placeholder="Например: оформи как вежливое деловое письмо с приветствием и подписью."
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </FieldBlock>
+        )}
         {own && !own.prompt.trim() && (
           <Text size="xs" tone={3}>
-            Пока инструкция пустая, вместо этого режима работает основной.
+            Пока промпт пустой, вместо этого режима работает основной.
           </Text>
         )}
         <div className="ai__line">
@@ -135,9 +134,18 @@ export function ModesBlock({
               Сделать основным
             </Button>
           )}
-          {edited && (
+          {builtin && !rewritten && (
+            <Button
+              variant="quiet"
+              size="sm"
+              onClick={() => patch({ prompts: { ...ai.prompts, [builtin.id]: builtin.prompt } })}
+            >
+              Переписать промпт
+            </Button>
+          )}
+          {rewritten && (
             <Button variant="quiet" size="sm" onClick={reset}>
-              Вернуть как было
+              Вернуть по умолчанию
             </Button>
           )}
           {own && (

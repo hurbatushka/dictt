@@ -25,8 +25,8 @@ impl Kind {
 
     fn limit(self) -> usize {
         match self {
-            Kind::Dictated => 1000,
-            Kind::Copied => 500,
+            Kind::Dictated => 5000,
+            Kind::Copied => 2000,
         }
     }
 }
