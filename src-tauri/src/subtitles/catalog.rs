@@ -18,7 +18,36 @@ impl Model {
     pub fn bytes(&self) -> u64 {
         self.files.iter().map(|f| f.1).sum()
     }
+
+    /// The language check rather than a translation model.
+    pub fn is_lid(&self) -> bool {
+        self.id == LID.id
+    }
+
+    /// Where the file is downloaded from.
+    pub fn url(&self, name: &str) -> String {
+        let repo = if self.is_lid() {
+            format!("openai/{}", self.id)
+        } else {
+            format!("Helsinki-NLP/opus-mt-{}", self.id)
+        };
+        format!("https://huggingface.co/{repo}/resolve/{}/{name}", self.commit)
+    }
 }
+
+/// The language check: Whisper (OpenAI, MIT), of which only the language head is used.
+pub const LID: Model = Model {
+    id: "whisper-base",
+    commit: "e37978b90ca9030d5170a5c07aadb050351a65bb",
+    files: &[
+        ("config.json", 1983, "a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1"),
+        ("added_tokens.json", 34604, "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1"),
+        ("model.safetensors", 290403936, "07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b"),
+    ],
+    from: &[],
+    to: &[],
+    tagged: false,
+};
 
 /// Languages the subtitles can be shown in, in the order of the settings.
 #[cfg(test)]

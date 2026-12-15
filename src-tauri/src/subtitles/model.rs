@@ -76,10 +76,7 @@ fn fetch(
     to: &std::path::Path,
     mut tick: impl FnMut(u64),
 ) -> Result<(), String> {
-    let url = format!(
-        "https://huggingface.co/Helsinki-NLP/opus-mt-{}/resolve/{}/{name}",
-        m.id, m.commit
-    );
+    let url = m.url(name);
     let resp = ureq::get(&url)
         .call()
         .map_err(|e| format!("Не удалось скачать модель перевода: {e}"))?;
@@ -137,7 +134,11 @@ pub fn download(app: &AppHandle, models: &[&Model]) -> Result<(), String> {
         }
         if !d.join(WEIGHTS).exists() {
             let t0 = std::time::Instant::now();
-            convert(&d.join(BIN), &d.join(WEIGHTS))?;
+            if m.is_lid() {
+                super::lid::convert(&d.join(BIN), &d.join(WEIGHTS))?;
+            } else {
+                convert(&d.join(BIN), &d.join(WEIGHTS))?;
+            }
             log::info!("subtitles: {} converted to f16 in {} ms", m.id, t0.elapsed().as_millis());
         }
         let _ = std::fs::remove_file(d.join(BIN));

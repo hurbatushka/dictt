@@ -58,7 +58,7 @@ export type SubtitlesSource = "system" | "microphone";
 type SubtitlesSettings = {
   /** звук компьютера (созвон, видео) или микрофон */
   source: SubtitlesSource;
-  /** модель tinyasr: среди её языков язык речи определяется сам */
+  /** "auto": язык слышит отдельная модель; иначе модель tinyasr, среди её языков язык определяется сам */
   group: string;
   /** язык субтитров */
   target: string;
@@ -132,7 +132,7 @@ export const DEFAULT_SETTINGS: Settings = {
   meetings: { folder: "", systemAudio: true, summary: true, consentSeen: false },
   subtitles: {
     source: "system",
-    group: "en-es-it-pt",
+    group: "auto",
     target: "ru",
     fontSize: 26,
     original: false,

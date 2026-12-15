@@ -9,8 +9,10 @@ import { shortcutFromEvent, shortcutLabel } from "./shortcut";
 import type { SubtitlesApi } from "./useSubtitles";
 import "./subtitles.css";
 
-/** Модели tinyasr: язык речи определяется сам, но только среди языков одной модели. */
+/** «auto»: язык слышит отдельная модель и включает нужную модель речи.
+ *  Остальное — модели tinyasr: язык определяется сам, но только среди языков одной модели. */
 const GROUPS: { value: string; label: string }[] = [
+  { value: "auto", label: "Определять сам" },
   { value: "en-es-it-pt", label: "Английский, испанский, итальянский, португальский" },
   { value: "en-ru-uk", label: "Английский, русский, украинский" },
   { value: "en-fa", label: "Английский, персидский" },
@@ -139,7 +141,11 @@ export function SubtitlesSection({
     >
       <FieldBlock
         label="Язык видео"
-        hint="Определяется сам среди языков группы. Другие языки распознаются хуже."
+        hint={
+          s.group === "auto"
+            ? "Узнаёт английский, русский, украинский, испанский, итальянский и португальский."
+            : "Определяется сам среди языков группы. Другие языки распознаются хуже."
+        }
       >
         <Tiles
           label="Язык видео"

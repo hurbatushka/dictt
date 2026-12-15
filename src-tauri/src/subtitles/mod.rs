@@ -4,6 +4,7 @@
 //! Nothing leaves the computer.
 mod board;
 mod catalog;
+mod lid;
 mod model;
 mod spm;
 mod translate;
@@ -34,7 +35,8 @@ pub enum Source {
 #[serde(rename_all = "camelCase", default)]
 pub struct SubtitleSettings {
     pub source: Source,
-    /// the tinyasr model whose languages are detected ("en-es-it-pt")
+    /// the tinyasr model whose languages are detected ("en-es-it-pt"), or "auto": the language
+    /// is checked first, then the model that has it listens
     pub group: String,
     /// the language subtitles are shown in ("ru")
     pub target: String,
@@ -50,7 +52,7 @@ impl Default for SubtitleSettings {
     fn default() -> Self {
         Self {
             source: Source::System,
-            group: "en-es-it-pt".into(),
+            group: AUTO.into(),
             target: "ru".into(),
             font_size: 26,
             original: false,
@@ -113,66 +115,95 @@ pub struct Status {
     pub error: Option<String>,
 }
 
-/// The tinyasr model to listen with: the chosen one if it exists.
-fn group(s: &SubtitleSettings) -> &'static str {
-    crate::asr::CATALOG
+/// The language is detected among these speech models' languages.
+pub const AUTO: &str = "auto";
+const AUTO_GROUPS: &[&str] = &["en-ru-uk", "en-es-it-pt"];
+
+fn auto(s: &SubtitleSettings) -> bool {
+    s.group == AUTO
+}
+
+/// The tinyasr models to listen with: the chosen one if it exists.
+fn groups(s: &SubtitleSettings) -> Vec<&'static str> {
+    if auto(s) {
+        return AUTO_GROUPS.to_vec();
+    }
+    vec![crate::asr::CATALOG
         .iter()
         .find(|(n, _, _)| *n == s.group)
         .map(|(n, _, _)| *n)
-        .unwrap_or("en-es-it-pt")
+        .unwrap_or("en-es-it-pt")]
 }
 
 fn group_langs(s: &SubtitleSettings) -> Vec<String> {
-    crate::asr::CATALOG
-        .iter()
-        .find(|(n, _, _)| *n == group(s))
-        .map(|(_, ls, _)| ls.iter().map(|l| l.to_string()).collect())
-        .unwrap_or_default()
+    let mut out: Vec<String> = vec![];
+    for g in groups(s) {
+        for (_, ls, _) in crate::asr::CATALOG.iter().filter(|(n, _, _)| *n == g) {
+            for l in ls.iter() {
+                if !out.iter().any(|o| o == l) {
+                    out.push(l.to_string());
+                }
+            }
+        }
+    }
+    out
 }
 
+/// Models to download: translation, and the language check in auto mode.
 fn needed(s: &SubtitleSettings) -> Vec<&'static catalog::Model> {
-    catalog::needed(&group_langs(s), &s.target)
+    let mut out = catalog::needed(&group_langs(s), &s.target);
+    if auto(s) {
+        out.push(&catalog::LID);
+    }
+    out
 }
 
 static LANG: Mutex<Option<String>> = Mutex::new(None);
 /// The language heard last time: the next start listens for it first, so a video
 /// in the same language does not wait for the recognizer to switch over again.
 static HEARD: Mutex<Option<String>> = Mutex::new(None);
-type Speech = (String, std::sync::Arc<tinyasr::Models>, Vec<String>);
-/// The speech model the subtitles listen with, kept between starts.
-static SPEECH: Mutex<Option<Speech>> = Mutex::new(None);
+type Speech = Vec<(String, std::sync::Arc<tinyasr::Models>, Vec<String>)>;
+/// The speech models the subtitles listened with last, kept between starts.
+static SPEECH: Mutex<Speech> = Mutex::new(Vec::new());
 
 fn status_ready(app: &AppHandle, s: &SubtitleSettings) -> bool {
-    crate::asr::downloaded(app, group(s)) && model::missing_bytes(app, &needed(s)) == 0
+    groups(s).iter().all(|g| crate::asr::downloaded(app, g))
+        && model::missing_bytes(app, &needed(s)) == 0
 }
 
-fn speech_models(
-    app: &AppHandle,
-    name: &str,
-) -> Result<(std::sync::Arc<tinyasr::Models>, Vec<String>), String> {
-    let mut g = SPEECH.lock().map_err(|e| e.to_string())?;
-    if let Some((n, m, l)) = g.as_ref()
-        && n == name
-    {
-        return Ok((m.clone(), l.clone()));
+fn voices(app: &AppHandle, s: &SubtitleSettings) -> Result<Vec<Voice>, String> {
+    let mut cache = SPEECH.lock().map_err(|e| e.to_string())?;
+    let mut kept: Speech = vec![];
+    for name in groups(s) {
+        let found = cache.iter().find(|(n, _, _)| n == name).cloned();
+        let entry = match found {
+            Some(e) => e,
+            None => {
+                let (m, l) = crate::asr::load_extra(app, name)?;
+                (name.to_string(), m, l)
+            }
+        };
+        kept.push(entry);
     }
-    let (m, l) = crate::asr::load_extra(app, name)?;
-    *g = Some((name.to_string(), m.clone(), l.clone()));
-    Ok((m, l))
+    *cache = kept;
+    Ok(cache
+        .iter()
+        .map(|(_, models, langs)| Voice {
+            models: models.clone(),
+            langs: langs.clone(),
+        })
+        .collect())
 }
 
 pub fn status(app: &AppHandle) -> Status {
     let s = crate::settings::current(app).subtitles;
     let models = needed(&s);
-    let asr_mb = if crate::asr::downloaded(app, group(&s)) {
-        0
-    } else {
-        crate::asr::CATALOG
-            .iter()
-            .find(|(n, _, _)| *n == group(&s))
-            .map(|(_, _, mb)| (*mb * 1.05) as u64)
-            .unwrap_or(0)
-    };
+    let asr_mb: u64 = groups(&s)
+        .iter()
+        .filter(|g| !crate::asr::downloaded(app, g))
+        .filter_map(|g| crate::asr::CATALOG.iter().find(|(n, _, _)| n == g))
+        .map(|(_, _, mb)| (*mb * 1.05) as u64)
+        .sum();
     let missing = model::missing_bytes(app, &models);
     let g = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     Status {
@@ -252,6 +283,15 @@ impl Router {
     }
 }
 
+impl Router {
+    /// Loads the models from the language being spoken, before its first phrase needs them.
+    fn warm(&mut self) {
+        for step in catalog::route(&self.src, &self.target).unwrap_or_default() {
+            self.model(step.model);
+        }
+    }
+}
+
 impl Translate for Router {
     fn translate(&mut self, text: &str) -> String {
         let Some(steps) = catalog::route(&self.src, &self.target) else {
@@ -283,7 +323,12 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     if !status_ready(app, &s) {
         return Err("Сначала скачайте модели перевода в разделе «Субтитры»".into());
     }
-    let (models, langs) = speech_models(app, group(&s))?;
+    let voices = voices(app, &s)?;
+    let lid = if auto(&s) {
+        Some(lid::Lid::load(&model::dir(app, &catalog::LID))?)
+    } else {
+        None
+    };
     let router = Router::new(app, &s.target);
     *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
@@ -302,7 +347,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         let text_tx = text_tx.clone();
         std::thread::Builder::new()
             .name("dictt-subtitles-asr".into())
-            .spawn(move || recognize(&models, langs, heard.as_deref(), asr_rx, text_tx))
+            .spawn(move || recognize(voices, lid, heard.as_deref(), asr_rx, text_tx))
             .map_err(|e| e.to_string())?
     };
 
@@ -330,7 +375,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     };
     *g = Some(Running {
         source: s.source,
-        langs: (group(&s).to_string(), s.target.clone()),
+        langs: (s.group.clone(), s.target.clone()),
         capture: Some(capture),
         asr_tx,
         asr: Some(asr),
@@ -340,7 +385,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     log::info!(
         "subtitles started ({:?}, {} -> {})",
         s.source,
-        group(&s),
+        s.group,
         s.target
     );
     window::show(app, &s);
@@ -383,17 +428,112 @@ pub fn toggle(app: &AppHandle) {
     emit_status(app);
 }
 
-/// tinyasr on its own session: the words being spoken go out as `Live`, finished phrases as `Commit`.
-fn recognize(
-    models: &tinyasr::Models,
+/// A speech model to listen with and its languages.
+struct Voice {
+    models: std::sync::Arc<tinyasr::Models>,
     langs: Vec<String>,
+}
+
+/// Loudness above which a chunk counts as speech for the language check.
+const VOICED_RMS: f32 = 0.01;
+/// Speech the language check looks at, and how much new speech starts the next check.
+const LID_WINDOW: usize = tinyasr::SAMPLE_RATE as usize * 4;
+const LID_FIRST: usize = tinyasr::SAMPLE_RATE as usize * 3 / 2;
+const LID_STEP_SURE: usize = tinyasr::SAMPLE_RATE as usize * 3;
+const LID_STEP_UNSURE: usize = tinyasr::SAMPLE_RATE as usize * 3 / 2;
+/// Audio since the last finished phrase, replayed into a new session: at most this.
+const REPLAY_MAX: usize = tinyasr::SAMPLE_RATE as usize * 20;
+
+/// What the language checks have decided: a language is taken when it is likely enough,
+/// and a change of language when it is very likely or heard twice in a row.
+#[derive(Default)]
+struct LangVote {
+    sure: Option<String>,
+    last: Option<String>,
+}
+
+impl LangVote {
+    /// The language to switch to, if any.
+    fn hear(&mut self, lang: &str, p: f32) -> Option<String> {
+        let again = self.last.as_deref() == Some(lang);
+        self.last = Some(lang.to_string());
+        let take = match self.sure.as_deref() {
+            Some(cur) if cur == lang => false,
+            Some(_) => p >= 0.8 || (again && p >= 0.4),
+            None => p >= 0.6 || (again && p >= 0.3),
+        };
+        if take {
+            self.sure = Some(lang.to_string());
+        }
+        take.then(|| lang.to_string())
+    }
+}
+
+/// Runs the language checks off the recognizer's thread: speech in, (language, probability) out.
+fn spawn_lid(mut lid: lid::Lid, allowed: Vec<String>) -> (Sender<Vec<f32>>, Receiver<(String, f32)>) {
+    let (tx, rx) = mpsc::channel::<Vec<f32>>();
+    let (out_tx, out_rx) = mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("dictt-subtitles-lid".into())
+        .spawn(move || {
+            let allowed: Vec<&str> = allowed.iter().map(|s| s.as_str()).collect();
+            // the first run is slower: done on silence while nothing waits for it
+            let _ = lid.detect(&[0.0; tinyasr::SAMPLE_RATE as usize], &allowed);
+            while let Ok(pcm) = rx.recv() {
+                let t0 = Instant::now();
+                match lid.detect(&pcm, &allowed) {
+                    Ok(r) => {
+                        log::info!(
+                            "subtitles: speech sounds like {} ({:.2}), {} ms",
+                            r.0,
+                            r.1,
+                            t0.elapsed().as_millis()
+                        );
+                        if out_tx.send(r).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => log::warn!("subtitles: {e}"),
+                }
+            }
+        });
+    (tx, out_rx)
+}
+
+/// A recognition with `v`, in `only` that language or in any of its own.
+fn open<'a>(v: &'a Voice, only: Option<&str>, start: &str) -> tinyasr::Session<'a> {
+    let refs: Vec<&str> = match only {
+        Some(l) => vec![l],
+        None => v.langs.iter().map(|s| s.as_str()).collect(),
+    };
+    let options = tinyasr::Options {
+        start_lang: start.to_string(),
+        ..Default::default()
+    };
+    tinyasr::Session::new(&v.models, &refs, options)
+}
+
+/// tinyasr on its own session: the words being spoken go out as `Live`, finished phrases as `Commit`.
+/// With a language check (`lid`), it picks the speech model and the one language to listen for,
+/// and starts a new session when the language changes; without, tinyasr picks among the
+/// languages of the one voice by itself.
+fn recognize(
+    voices: Vec<Voice>,
+    lid: Option<lid::Lid>,
     heard: Option<&str>,
     rx: Receiver<AsrMsg>,
     out: Sender<TextMsg>,
 ) {
-    let refs: Vec<&str> = langs.iter().map(|s| s.as_str()).collect();
-    // until the recognizer hears otherwise: the language heard last time, else English,
-    // the most common language of videos
+    let Some(first_voice) = voices
+        .iter()
+        .position(|v| heard.is_some_and(|h| v.langs.iter().any(|l| catalog::base(l) == h)))
+        .or((!voices.is_empty()).then_some(0))
+    else {
+        let _ = out.send(TextMsg::Stop);
+        return;
+    };
+    // until the language is known: the one heard last time, else English, the most common in videos
+    let langs = &voices[first_voice].langs;
     let first = langs
         .iter()
         .find(|l| heard.is_some_and(|h| catalog::base(l) == h))
@@ -401,20 +541,46 @@ fn recognize(
         .or(langs.first())
         .cloned()
         .unwrap_or_default();
-    let _ = out.send(TextMsg::Lang(catalog::base(&first).to_string()));
-    let options = tinyasr::Options {
-        start_lang: first,
-        ..Default::default()
-    };
-    let mut session = tinyasr::Session::new(models, &refs, options);
+    let mut session = open(&voices[first_voice], None, &first);
+
+    let lid = lid.map(|l| {
+        let mut allowed: Vec<String> = voices
+            .iter()
+            .flat_map(|v| v.langs.iter().map(|l| catalog::base(l).to_string()))
+            .collect();
+        allowed.sort();
+        allowed.dedup();
+        spawn_lid(l, allowed)
+    });
+    // with the language check and no language heard before, nothing is shown until it has
+    // spoken: no text in a wrong language. With one heard before, text comes at once, most
+    // likely in the right language, and is redone if not.
+    let mut mute = lid.is_some() && heard.is_none();
+    if !mute {
+        let _ = out.send(TextMsg::Lang(catalog::base(&first).to_string()));
+    }
+    let mut vote = LangVote::default();
+    let mut voiced: Vec<f32> = vec![];
+    let mut voiced_new = 0usize;
+    let mut checking = false;
+    let mut checks = 0;
+    // the audio since the last phrase shown as finished
+    let mut replay: Vec<f32> = vec![];
+
     let pad = vec![0.0f32; tinyasr::SAMPLE_RATE as usize * 3 / 10];
-    let handle = |events: Vec<tinyasr::Event>| {
+    // returns whether a phrase was finished
+    let handle = |events: Vec<tinyasr::Event>, mute: bool| {
+        let mut committed = false;
         for e in events {
+            if mute {
+                continue;
+            }
             match e {
                 tinyasr::Event::Language(code) => {
                     let _ = out.send(TextMsg::Lang(catalog::base(&code).to_string()));
                 }
                 tinyasr::Event::Commit(words) => {
+                    committed = true;
                     let mut text = String::new();
                     crate::asr::join_words(&words, &mut text);
                     let _ = out.send(TextMsg::Commit(text.trim().to_string()));
@@ -428,19 +594,82 @@ fn recognize(
                 _ => {}
             }
         }
+        committed
     };
-    handle(session.push(&pad));
+    handle(session.push(&pad), mute);
     loop {
-        match rx.recv_timeout(IDLE_FEED) {
-            Ok(AsrMsg::Audio(chunk)) => handle(session.push(&chunk)),
-            Err(RecvTimeoutError::Timeout) => {
-                handle(session.push(&pad));
-            }
+        let chunk = match rx.recv_timeout(IDLE_FEED) {
+            Ok(AsrMsg::Audio(chunk)) => chunk,
+            Err(RecvTimeoutError::Timeout) => pad.clone(),
             Ok(AsrMsg::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+        };
+        if let Some((lid_tx, lid_rx)) = &lid {
+            let rms = (chunk.iter().map(|x| x * x).sum::<f32>() / chunk.len().max(1) as f32).sqrt();
+            if rms > VOICED_RMS {
+                voiced.extend_from_slice(&chunk);
+                voiced_new += chunk.len();
+                if voiced.len() > LID_WINDOW {
+                    voiced.drain(..voiced.len() - LID_WINDOW);
+                }
+            }
+            let step = match vote.sure {
+                None if checks == 0 => LID_FIRST,
+                None => LID_STEP_UNSURE,
+                Some(_) => LID_STEP_SURE,
+            };
+            if !checking && voiced_new >= step {
+                checking = lid_tx.send(voiced.clone()).is_ok();
+                voiced_new = 0;
+            }
+            let mut switch = None;
+            if let Ok((lang, p)) = lid_rx.try_recv() {
+                checking = false;
+                checks += 1;
+                switch = vote.hear(&lang, p);
+                // never sure after several checks (music, noise): the last guess it is
+                if switch.is_none() && vote.sure.is_none() && checks >= 4 {
+                    vote.sure = Some(lang.clone());
+                    switch = Some(lang);
+                }
+            }
+            replay.extend_from_slice(&chunk);
+            if replay.len() > REPLAY_MAX {
+                replay.drain(..replay.len() - REPLAY_MAX);
+            }
+            if let Some(lang) = switch
+                && let Some(v) = voices
+                    .iter()
+                    .position(|v| v.langs.iter().any(|l| catalog::base(l) == lang))
+            {
+                let code = voices[v]
+                    .langs
+                    .iter()
+                    .find(|l| catalog::base(l) == lang)
+                    .cloned()
+                    .unwrap_or(lang.clone());
+                log::info!("subtitles: listening for {code}");
+                mute = false;
+                let _ = out.send(TextMsg::Lang(lang));
+                // one language only: the recognizer no longer wanders off to a similar one
+                session = open(&voices[v], Some(&code), &code);
+                // a new session starts with a moment of silence, like the first one: without it
+                // words of the replayed phrase get lost
+                handle(session.push(&pad), false);
+                // the phrase being spoken, heard again in the right language
+                if handle(session.push(&replay), false) {
+                    replay.clear();
+                }
+                continue;
+            }
+            if handle(session.push(&chunk), mute) {
+                replay.clear();
+            }
+            continue;
         }
+        handle(session.push(&chunk), false);
     }
-    handle(session.push(&pad));
-    handle(session.finish());
+    handle(session.push(&pad), false);
+    handle(session.finish(), false);
     let _ = out.send(TextMsg::Stop);
 }
 
@@ -493,6 +722,7 @@ fn translate_loop(app: &AppHandle, mut t: Router, rx: Receiver<TextMsg>) {
                     log::info!("subtitles: language {lang}");
                     live = None;
                     t.src = lang.clone();
+                    t.warm();
                     board.set_lang(&lang);
                     *HEARD.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang.clone());
                     *LANG.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang);
@@ -561,7 +791,7 @@ pub fn apply(app: &AppHandle, s: &SubtitleSettings) {
     match started {
         // another source or languages: start again (off the caller's thread, it may be the main one)
         Some((src, langs))
-            if src != s.source || langs != (group(s).to_string(), s.target.clone()) =>
+            if src != s.source || langs != (s.group.clone(), s.target.clone()) =>
         {
             let app = app.clone();
             std::thread::spawn(move || {
@@ -607,7 +837,9 @@ pub async fn download_subtitles_model(app: AppHandle) -> Result<Status, String> 
     let a = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let s = crate::settings::current(&a).subtitles;
-        crate::asr::ensure(&a, group(&s))?;
+        for g in groups(&s) {
+            crate::asr::ensure(&a, g)?;
+        }
         model::download(&a, &needed(&s))
     })
         .await
@@ -693,14 +925,35 @@ mod tests {
             }
             dirs.insert(m.id, d);
         }
-        let vad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models/silero_vad.onnx");
-        let mut models = tinyasr::Models::load(tinyasr::Files {
-            asr: &std::fs::read(&asr).expect("asr model"),
-            vad: &std::fs::read(vad).expect("vad"),
-        })
-        .expect("speech model");
-        models.set_threads(2);
-        let langs: Vec<String> = models.langs().iter().map(|s| s.to_string()).collect();
+        let vad = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../models/silero_vad.onnx"),
+        )
+        .expect("vad");
+        let voices: Vec<Voice> = asr
+            .split(',')
+            .map(|path| {
+                let mut models = tinyasr::Models::load(tinyasr::Files {
+                    asr: &std::fs::read(path).expect("asr model"),
+                    vad: &vad,
+                })
+                .expect("speech model");
+                models.set_threads(2);
+                let langs = models.langs().iter().map(|s| s.to_string()).collect();
+                Voice {
+                    models: std::sync::Arc::new(models),
+                    langs,
+                }
+            })
+            .collect();
+        // DICTT_LID: a folder with the language check (whisper config.json, added_tokens.json,
+        // model.safetensors or the f16 weights); without it tinyasr picks the language itself
+        let lid = std::env::var("DICTT_LID").ok().map(|d| {
+            let d = Path::new(&d);
+            if !d.join(lid::WEIGHTS).exists() {
+                lid::convert(&d.join("model.safetensors"), &d.join(lid::WEIGHTS)).unwrap();
+            }
+            lid::Lid::load(d).expect("language check")
+        });
         let mut t = Router::with_dirs(dirs, &target);
         let bytes = std::fs::read(speech).expect("audio");
         let audio: Vec<f32> =
@@ -708,9 +961,8 @@ mod tests {
 
         let (asr_tx, asr_rx) = mpsc::channel();
         let (text_tx, text_rx) = mpsc::channel();
-        let heard = std::env::var("DICTT_HEARD").ok();
-        let asr =
-            std::thread::spawn(move || recognize(&models, langs, heard.as_deref(), asr_rx, text_tx));
+        let heard = std::env::var("DICTT_HEARD").ok().filter(|h| !h.is_empty());
+        let asr = std::thread::spawn(move || recognize(voices, lid, heard.as_deref(), asr_rx, text_tx));
         let start = Instant::now();
         let feeder = std::thread::spawn(move || {
             for (i, c) in audio.chunks(320).enumerate() {
@@ -737,6 +989,7 @@ mod tests {
                     TextMsg::Lang(l) => {
                         println!("{:>6} ms  LANG {l}", start.elapsed().as_millis());
                         t.src = l.clone();
+                        t.warm();
                         board.set_lang(&l);
                         langs_heard.push(l);
                         live = None;
@@ -785,6 +1038,7 @@ mod tests {
             let all: String = finals.iter().map(|l| l.text.to_lowercase()).collect();
             assert!(all.contains(&word.to_lowercase()), "unexpected translation: {all}");
         }
-        assert!(first.unwrap() < Duration::from_millis(4000));
+        // the first start waits for the language check: about 2 s of speech
+        assert!(first.unwrap() < Duration::from_millis(5000));
     }
 }
