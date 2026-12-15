@@ -6,6 +6,9 @@ on:
       tag:
         description: Release tag, e.g. v1.2.1
         required: true
+      from:
+        description: Install this release first and run it, to test the update path (e.g. v1.1.0)
+        required: false
 jobs:
   smoke:
     runs-on: windows-latest
@@ -15,7 +18,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
+          FROM: ${{ inputs.from }}
         run: |
+          if ($env:FROM) {
+            gh release download $env:FROM -R $env:GITHUB_REPOSITORY -p "*_x64-setup.exe" -D old
+            Start-Process (Get-ChildItem old\*_x64-setup.exe | Select-Object -First 1).FullName -ArgumentList "/S" -Wait
+            $old = Start-Process "$env:LOCALAPPDATA\dictt\dictt.exe" -PassThru
+            Start-Sleep -Seconds 15
+            Write-Host "old $env:FROM running: $(-not $old.HasExited)"
+            Get-ChildItem "$env:APPDATA\by.ivan.dictt" -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }
+          }
           gh release download $env:TAG -R $env:GITHUB_REPOSITORY -p "*_x64-setup.exe" -D dl
           $setup = Get-ChildItem dl\*_x64-setup.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList "/S" -Wait
