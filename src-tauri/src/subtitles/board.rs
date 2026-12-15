@@ -16,13 +16,17 @@ const LIVE_EVERY: Duration = Duration::from_millis(600);
 const LIVE_MIN_WORDS: usize = 2;
 
 pub trait Translate {
-    fn translate(&mut self, en: &str) -> String;
+    fn translate(&mut self, text: &str) -> String;
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Line {
-    pub en: String,
-    pub ru: String,
+    /// what was said
+    pub original: String,
+    /// the translation (the same text when the language already is the target one)
+    pub text: String,
+    /// the spoken language ("es")
+    pub lang: String,
     /// still being spoken: the text can change
     pub live: bool,
 }
@@ -86,6 +90,8 @@ pub struct Board {
     done: VecDeque<Line>,
     live: Option<Line>,
     cache: Cache,
+    /// the language being spoken
+    lang: String,
     /// the live text last translated, and when
     live_words: usize,
     live_at: Option<Instant>,
@@ -103,6 +109,7 @@ impl Board {
             done: VecDeque::new(),
             live: None,
             cache: Cache::new(),
+            lang: String::new(),
             live_words: 0,
             live_at: None,
         }
@@ -123,10 +130,11 @@ impl Board {
         self.live_words = 0;
         self.live_at = None;
         for s in sentences(en) {
-            let ru = self.cache.get(&s, t);
+            let text = self.cache.get(&s, t);
             self.done.push_back(Line {
-                en: s,
-                ru,
+                original: s,
+                text,
+                lang: self.lang.clone(),
                 live: false,
             });
         }
@@ -146,7 +154,7 @@ impl Board {
         }
         match (&self.live, self.live_at) {
             (Some(l), Some(at)) => {
-                l.en != en
+                l.original != en
                     && (words >= self.live_words + LIVE_WORDS
                         || words < self.live_words
                         || now.duration_since(at) >= LIVE_EVERY)
@@ -163,12 +171,13 @@ impl Board {
             self.live = None;
             return;
         }
-        let ru = self.translate_all(&parts, t);
+        let text = self.translate_all(&parts, t);
         self.live_words = en.split_whitespace().count();
         self.live_at = Some(now);
         self.live = Some(Line {
-            en: parts.join(" "),
-            ru,
+            original: parts.join(" "),
+            text,
+            lang: self.lang.clone(),
             live: true,
         });
     }
@@ -181,6 +190,14 @@ impl Board {
         }
         let skip = v.len().saturating_sub(SHOWN);
         v.split_off(skip)
+    }
+
+    /// The speaker switched language: translations of the old one no longer apply.
+    pub fn set_lang(&mut self, lang: &str) {
+        if self.lang != lang {
+            self.lang = lang.to_string();
+            self.cache = Cache::new();
+        }
     }
 
     pub fn clear(&mut self) {
@@ -240,8 +257,8 @@ mod tests {
         b.commit("Three.", &mut t);
         let v = b.view();
         assert_eq!(v.len(), SHOWN);
-        assert_eq!(v[0].ru, "TWO.");
-        assert_eq!(v[1].ru, "THREE.");
+        assert_eq!(v[0].text, "TWO.");
+        assert_eq!(v[1].text, "THREE.");
         assert!(v.iter().all(|l| !l.live));
     }
 
@@ -255,8 +272,8 @@ mod tests {
         b.live("First part. and then more", &mut t, now);
         let v = b.view();
         assert_eq!(v.len(), 2);
-        assert_eq!(v[0].ru, "DONE.");
-        assert_eq!(v[1].ru, "FIRST PART. AND THEN MORE");
+        assert_eq!(v[0].text, "DONE.");
+        assert_eq!(v[1].text, "FIRST PART. AND THEN MORE");
         assert!(v[1].live);
         // "First part." was translated once
         assert_eq!(t.calls.iter().filter(|c| *c == "First part.").count(), 1);
@@ -309,5 +326,19 @@ mod tests {
         }
         assert_eq!(c.map.len(), Cache::CAP);
         assert!(!c.map.contains_key("s0"));
+    }
+
+    #[test]
+    fn language_switch_drops_old_translations() {
+        let mut b = Board::new();
+        let mut t = Fake::default();
+        b.set_lang("es");
+        b.commit("Hola.", &mut t);
+        assert_eq!(b.view()[0].lang, "es");
+        b.set_lang("it");
+        b.commit("Hola.", &mut t);
+        // translated again: the same words mean something else in another language
+        assert_eq!(t.calls.iter().filter(|c| *c == "Hola.").count(), 2);
+        assert_eq!(b.view()[1].lang, "it");
     }
 }

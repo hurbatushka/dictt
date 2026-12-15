@@ -9,6 +9,66 @@ import { shortcutFromEvent, shortcutLabel } from "./shortcut";
 import type { SubtitlesApi } from "./useSubtitles";
 import "./subtitles.css";
 
+/** Модели tinyasr: язык речи определяется сам, но только среди языков одной модели. */
+const GROUPS: { value: string; label: string }[] = [
+  { value: "en-es-it-pt", label: "Английский, испанский, итальянский, португальский" },
+  { value: "en-ru-uk", label: "Английский, русский, украинский" },
+  { value: "en-fa", label: "Английский, персидский" },
+  { value: "en-km", label: "Английский, кхмерский" },
+  { value: "uz", label: "Узбекский, английский" },
+];
+
+const LANG_NAMES: Record<string, string> = {
+  ru: "Русский",
+  en: "Английский",
+  uk: "Украинский",
+  es: "Испанский",
+  it: "Итальянский",
+  pt: "Португальский",
+  de: "Немецкий",
+  fr: "Французский",
+  fa: "Персидский",
+  km: "Кхмерский",
+  uz: "Узбекский",
+};
+const TARGETS = ["ru", "en", "uk", "es", "it", "pt", "de", "fr"];
+
+/** Плитки выбора, как у языка речи в «Основном». */
+function Tiles({
+  items,
+  value,
+  onChange,
+  label,
+  wide,
+}: {
+  items: { value: string; label: string }[];
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  wide?: boolean;
+}) {
+  return (
+    <div
+      className="langs subs__tiles"
+      data-wide={wide || undefined}
+      role="group"
+      aria-label={label}
+    >
+      {items.map((i) => (
+        <button
+          key={i.value}
+          type="button"
+          className="lang"
+          aria-pressed={value === i.value}
+          onClick={() => onChange(i.value)}
+        >
+          <span className="lang__name">{i.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const SOURCES: { value: SubtitlesSource; label: string }[] = [
   { value: "system", label: "Звук компьютера" },
   { value: "microphone", label: "Микрофон" },
@@ -80,14 +140,36 @@ export function SubtitlesSection({
     <Section
       group="Запись"
       title="Субтитры"
-      lead="Переводит английскую речь на русский прямо на экране: созвон, видео, вебинар. Распознавание и перевод идут на этом компьютере, без интернета."
+      lead="Переводит речь прямо на экране: видео, созвон, вебинар. Язык речи определяется сам, перевод — на выбранный язык. Всё работает на этом компьютере, без интернета."
     >
+      <FieldBlock
+        label="Язык видео"
+        hint="Определяется сам среди языков группы. Другие языки распознаются хуже."
+      >
+        <Tiles
+          label="Язык видео"
+          wide
+          items={GROUPS}
+          value={s.group}
+          onChange={(v) => set({ group: v })}
+        />
+      </FieldBlock>
+
+      <FieldBlock label="Субтитры на языке">
+        <Tiles
+          label="Субтитры на языке"
+          items={TARGETS.map((t) => ({ value: t, label: LANG_NAMES[t] }))}
+          value={s.target}
+          onChange={(v) => set({ target: v })}
+        />
+      </FieldBlock>
+
       {!status.modelReady && (
         <div className="subs__model">
           <span className="subs__model-text">
-            <Text weight="semibold">Модель перевода</Text>
+            <Text weight="semibold">Модели для этих языков</Text>
             <Text size="xs" tone={3}>
-              Скачивается один раз, около {status.modelMb} МБ. Потом субтитры работают без
+              Скачиваются один раз, около {status.downloadMb} МБ. Потом субтитры работают без
               интернета.
             </Text>
             {downloading && <Progress value={Math.round((progress ?? 0) * 100)} size="sm" />}
@@ -108,11 +190,14 @@ export function SubtitlesSection({
         rows={[
           {
             label: "Показывать субтитры",
-            caption: status.modelReady
-              ? key
-                ? `Или нажмите ${key} в любой программе.`
-                : "Внизу экрана, поверх всех окон."
-              : "Сначала скачайте модель перевода.",
+            caption:
+              status.running && status.lang
+                ? `Сейчас слышно: ${(LANG_NAMES[status.lang] ?? status.lang).toLowerCase()}.`
+                : status.modelReady
+                  ? key
+                    ? `Или нажмите ${key} в любой программе.`
+                    : "Внизу экрана, поверх всех окон."
+                  : "Сначала скачайте модели для выбранных языков.",
             control: (
               <Switch
                 aria-label="Показывать субтитры"
@@ -123,7 +208,7 @@ export function SubtitlesSection({
           },
           {
             label: "Показывать оригинал",
-            caption: "Английский текст мелко над переводом.",
+            caption: "Сказанное мелко над переводом.",
             control: (
               <Switch
                 aria-label="Показывать оригинал"
@@ -180,9 +265,10 @@ export function SubtitlesSection({
       {status.modelReady && (
         <div className="subs__model subs__model--ready">
           <span className="subs__model-text">
-            <Text weight="medium">Модель перевода скачана</Text>
+            <Text weight="medium">Модели скачаны</Text>
             <Text size="xs" tone={3}>
-              Английский → русский, около {status.modelMb} МБ на диске.
+              Перевод для выбранных языков, около {status.diskMb} МБ на диске. «Удалить» убирает все
+              модели перевода.
             </Text>
           </span>
           <Button variant="ghost" size="sm" onClick={remove}>

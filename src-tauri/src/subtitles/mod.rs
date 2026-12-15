@@ -1,7 +1,9 @@
-//! Live subtitles: English speech (the computer's sound or the microphone) is recognized by tinyasr,
-//! translated to Russian by a local Marian model and shown in an overlay at the bottom of the screen.
+//! Live subtitles: speech (the computer's sound or the microphone) is recognized by tinyasr, which
+//! detects the language among those of the chosen model, translated by local Marian models
+//! (directly or through English) into the chosen language and shown at the bottom of the screen.
 //! Nothing leaves the computer.
 mod board;
+mod catalog;
 mod model;
 mod spm;
 mod translate;
@@ -11,6 +13,8 @@ use crate::audio::Recorder;
 use crate::system_audio::SystemAudio;
 use board::{Board, Line, Translate};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
@@ -30,9 +34,13 @@ pub enum Source {
 #[serde(rename_all = "camelCase", default)]
 pub struct SubtitleSettings {
     pub source: Source,
-    /// px, of the Russian line
+    /// the tinyasr model whose languages are detected ("en-es-it-pt")
+    pub group: String,
+    /// the language subtitles are shown in ("ru")
+    pub target: String,
+    /// px, of the translated line
     pub font_size: u32,
-    /// show the English line above the translation
+    /// show what was said above the translation
     pub original: bool,
     /// global shortcut that turns subtitles on and off ("Alt+Shift+KeyS"); empty = none
     pub shortcut: String,
@@ -42,6 +50,8 @@ impl Default for SubtitleSettings {
     fn default() -> Self {
         Self {
             source: Source::System,
+            group: "en-es-it-pt".into(),
+            target: "ru".into(),
             font_size: 26,
             original: false,
             shortcut: "Alt+Shift+KeyS".into(),
@@ -61,6 +71,8 @@ enum AsrMsg {
 }
 
 enum TextMsg {
+    /// the speaker's language from now on
+    Lang(String),
     Live(String),
     Commit(String),
     Stop,
@@ -73,6 +85,8 @@ enum Capture {
 
 struct Running {
     source: Source,
+    /// group and target it was started with
+    langs: (String, String),
     capture: Option<Capture>,
     asr_tx: Sender<AsrMsg>,
     asr: Option<JoinHandle<()>>,
@@ -88,19 +102,87 @@ static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 pub struct Status {
     pub running: bool,
     pub source: Option<Source>,
-    /// the translation model is downloaded
+    /// every model the chosen languages need is on the computer
     pub model_ready: bool,
-    pub model_mb: u64,
+    /// MB still to download
+    pub download_mb: u64,
+    /// MB the translation models of the chosen languages take on disk
+    pub disk_mb: u64,
+    /// the language detected while running
+    pub lang: Option<String>,
     pub error: Option<String>,
 }
 
+/// The tinyasr model to listen with: the chosen one if it exists.
+fn group(s: &SubtitleSettings) -> &'static str {
+    crate::asr::CATALOG
+        .iter()
+        .find(|(n, _, _)| *n == s.group)
+        .map(|(n, _, _)| *n)
+        .unwrap_or("en-es-it-pt")
+}
+
+fn group_langs(s: &SubtitleSettings) -> Vec<String> {
+    crate::asr::CATALOG
+        .iter()
+        .find(|(n, _, _)| *n == group(s))
+        .map(|(_, ls, _)| ls.iter().map(|l| l.to_string()).collect())
+        .unwrap_or_default()
+}
+
+fn needed(s: &SubtitleSettings) -> Vec<&'static catalog::Model> {
+    catalog::needed(&group_langs(s), &s.target)
+}
+
+static LANG: Mutex<Option<String>> = Mutex::new(None);
+/// The speech model the subtitles listen with, kept between starts.
+static SPEECH: Mutex<Option<(String, std::sync::Arc<tinyasr::Models>, Vec<String>)>> =
+    Mutex::new(None);
+
+fn status_ready(app: &AppHandle, s: &SubtitleSettings) -> bool {
+    crate::asr::downloaded(app, group(s)) && model::missing_bytes(app, &needed(s)) == 0
+}
+
+fn speech_models(
+    app: &AppHandle,
+    name: &str,
+) -> Result<(std::sync::Arc<tinyasr::Models>, Vec<String>), String> {
+    let mut g = SPEECH.lock().map_err(|e| e.to_string())?;
+    if let Some((n, m, l)) = g.as_ref()
+        && n == name
+    {
+        return Ok((m.clone(), l.clone()));
+    }
+    let (m, l) = crate::asr::load_extra(app, name)?;
+    *g = Some((name.to_string(), m.clone(), l.clone()));
+    Ok((m, l))
+}
+
 pub fn status(app: &AppHandle) -> Status {
+    let s = crate::settings::current(app).subtitles;
+    let models = needed(&s);
+    let asr_mb = if crate::asr::downloaded(app, group(&s)) {
+        0
+    } else {
+        crate::asr::CATALOG
+            .iter()
+            .find(|(n, _, _)| *n == group(&s))
+            .map(|(_, _, mb)| (*mb * 1.05) as u64)
+            .unwrap_or(0)
+    };
+    let missing = model::missing_bytes(app, &models);
     let g = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     Status {
         running: g.is_some(),
         source: g.as_ref().map(|r| r.source),
-        model_ready: model::ready(app),
-        model_mb: model::total_bytes() / 1_000_000,
+        model_ready: missing == 0 && asr_mb == 0,
+        download_mb: missing / 1_000_000 + asr_mb,
+        // f16 weights: half of the .bin
+        disk_mb: models.iter().map(|m| m.bytes()).sum::<u64>() / 2_000_000,
+        lang: g
+            .is_some()
+            .then(|| LANG.lock().ok().and_then(|l| l.clone()))
+            .flatten(),
         error: LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone(),
     }
 }
@@ -117,15 +199,75 @@ fn set_error(e: Option<String>) {
     *LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = e;
 }
 
-impl Translate for translate::Translator {
-    fn translate(&mut self, en: &str) -> String {
-        match translate::Translator::translate(self, en) {
-            Ok(ru) => ru,
-            Err(e) => {
-                log::warn!("subtitles: {e}");
-                String::new()
+/// Translates from the language being spoken into the target one, step by step;
+/// models are loaded the first time a language needs them.
+struct Router {
+    dirs: HashMap<&'static str, PathBuf>,
+    loaded: HashMap<&'static str, translate::Translator>,
+    target: String,
+    src: String,
+}
+
+impl Router {
+    fn new(app: &AppHandle, target: &str) -> Router {
+        Router {
+            dirs: catalog::MODELS
+                .iter()
+                .map(|m| (m.id, model::dir(app, m)))
+                .collect(),
+            loaded: HashMap::new(),
+            target: target.to_string(),
+            src: "en".into(),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_dirs(dirs: HashMap<&'static str, PathBuf>, target: &str) -> Router {
+        Router {
+            dirs,
+            loaded: HashMap::new(),
+            target: target.to_string(),
+            src: "en".into(),
+        }
+    }
+
+    fn model(&mut self, id: &'static str) -> Option<&mut translate::Translator> {
+        if !self.loaded.contains_key(id) {
+            let t0 = Instant::now();
+            match translate::Translator::load(self.dirs.get(id)?) {
+                Ok(t) => {
+                    log::info!("subtitles: {id} loaded in {} ms", t0.elapsed().as_millis());
+                    self.loaded.insert(id, t);
+                }
+                Err(e) => {
+                    log::warn!("subtitles: {id}: {e}");
+                    return None;
+                }
             }
         }
+        self.loaded.get_mut(id)
+    }
+}
+
+impl Translate for Router {
+    fn translate(&mut self, text: &str) -> String {
+        let Some(steps) = catalog::route(&self.src, &self.target) else {
+            return String::new();
+        };
+        let mut cur = text.to_string();
+        for step in steps {
+            let Some(t) = self.model(step.model) else {
+                return String::new();
+            };
+            match t.translate(&cur, step.tag.as_deref()) {
+                Ok(next) => cur = next,
+                Err(e) => {
+                    log::warn!("subtitles: {e}");
+                    return String::new();
+                }
+            }
+        }
+        cur
     }
 }
 
@@ -134,24 +276,20 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     if g.is_some() {
         return Ok(());
     }
-    if !model::ready(app) {
-        return Err("Сначала скачайте модель перевода в разделе «Субтитры»".into());
-    }
-    let (models, langs) = crate::asr::active_for("en")
-        .ok_or("Модель распознавания ещё загружается, попробуйте через пару секунд")?;
     let s = crate::settings::current(app).subtitles;
-
-    // the model is loaded here, so a broken file is reported at once
-    let t0 = Instant::now();
-    let translator = translate::Translator::load(&model::dir(app))?;
-    log::info!("subtitles: translator loaded in {} ms", t0.elapsed().as_millis());
+    if !status_ready(app, &s) {
+        return Err("Сначала скачайте модели перевода в разделе «Субтитры»".into());
+    }
+    let (models, langs) = speech_models(app, group(&s))?;
+    let router = Router::new(app, &s.target);
+    *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
     let (text_tx, text_rx) = mpsc::channel::<TextMsg>();
     let worker = {
         let app = app.clone();
         std::thread::Builder::new()
             .name("dictt-subtitles-mt".into())
-            .spawn(move || translate_loop(&app, translator, text_rx))
+            .spawn(move || translate_loop(&app, router, text_rx))
             .map_err(|e| e.to_string())?
     };
 
@@ -188,13 +326,19 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     };
     *g = Some(Running {
         source: s.source,
+        langs: (group(&s).to_string(), s.target.clone()),
         capture: Some(capture),
         asr_tx,
         asr: Some(asr),
         worker: Some(worker),
     });
     drop(g);
-    log::info!("subtitles started ({:?})", s.source);
+    log::info!(
+        "subtitles started ({:?}, {} -> {})",
+        s.source,
+        group(&s),
+        s.target
+    );
     window::show(app, &s);
     Ok(())
 }
@@ -243,11 +387,26 @@ fn recognize(
     out: Sender<TextMsg>,
 ) {
     let refs: Vec<&str> = langs.iter().map(|s| s.as_str()).collect();
-    let mut session = tinyasr::Session::new(models, &refs, tinyasr::Options::default());
+    // until the recognizer hears otherwise: English, the most common language of videos
+    let first = langs
+        .iter()
+        .find(|l| catalog::base(l) == "en")
+        .or(langs.first())
+        .cloned()
+        .unwrap_or_default();
+    let _ = out.send(TextMsg::Lang(catalog::base(&first).to_string()));
+    let options = tinyasr::Options {
+        start_lang: first,
+        ..Default::default()
+    };
+    let mut session = tinyasr::Session::new(models, &refs, options);
     let pad = vec![0.0f32; tinyasr::SAMPLE_RATE as usize * 3 / 10];
     let handle = |events: Vec<tinyasr::Event>| {
         for e in events {
             match e {
+                tinyasr::Event::Language(code) => {
+                    let _ = out.send(TextMsg::Lang(catalog::base(&code).to_string()));
+                }
                 tinyasr::Event::Commit(words) => {
                     let mut text = String::new();
                     crate::asr::join_words(&words, &mut text);
@@ -285,7 +444,7 @@ struct View {
 
 /// Translates finished phrases in order and the phrase being spoken when it changed enough;
 /// stale live text is skipped, so translation never falls behind the speech.
-fn translate_loop(app: &AppHandle, mut t: translate::Translator, rx: Receiver<TextMsg>) {
+fn translate_loop(app: &AppHandle, mut t: Router, rx: Receiver<TextMsg>) {
     let mut board = Board::new();
     let mut shown: Vec<Line> = vec![];
     let mut last_speech = Instant::now();
@@ -322,6 +481,14 @@ fn translate_loop(app: &AppHandle, mut t: translate::Translator, rx: Receiver<Te
                         last_speech = Instant::now();
                         emit(&board, &mut shown);
                     }
+                }
+                TextMsg::Lang(lang) => {
+                    log::info!("subtitles: language {lang}");
+                    live = None;
+                    t.src = lang.clone();
+                    board.set_lang(&lang);
+                    *LANG.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang);
+                    emit_status(app);
                 }
                 TextMsg::Live(text) => live = Some(text),
                 TextMsg::Stop => stop = true,
@@ -378,14 +545,16 @@ pub fn apply(app: &AppHandle, s: &SubtitleSettings) {
         }
     }
     drop(cur);
-    let source = RUNNING
+    let started = RUNNING
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .map(|r| r.source);
-    match source {
-        // another source: start again with it (off the caller's thread, it may be the main one)
-        Some(src) if src != s.source => {
+        .map(|r| (r.source, r.langs.clone()));
+    match started {
+        // another source or languages: start again (off the caller's thread, it may be the main one)
+        Some((src, langs))
+            if src != s.source || langs != (group(s).to_string(), s.target.clone()) =>
+        {
             let app = app.clone();
             std::thread::spawn(move || {
                 stop(&app);
@@ -395,6 +564,8 @@ pub fn apply(app: &AppHandle, s: &SubtitleSettings) {
         Some(_) => window::place(app, s),
         None => {}
     }
+    // other languages may need other models: the settings show what is left to download
+    emit_status(app);
 }
 
 // ---- commands ----
@@ -426,7 +597,11 @@ pub async fn set_subtitles(app: AppHandle, on: bool) -> Result<Status, String> {
 #[tauri::command]
 pub async fn download_subtitles_model(app: AppHandle) -> Result<Status, String> {
     let a = app.clone();
-    tauri::async_runtime::spawn_blocking(move || model::download(&a))
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = crate::settings::current(&a).subtitles;
+        crate::asr::ensure(&a, group(&s))?;
+        model::download(&a, &needed(&s))
+    })
         .await
         .map_err(|e| e.to_string())??;
     set_error(None);
@@ -462,8 +637,9 @@ pub async fn preview_subtitles(app: AppHandle) {
         "subtitles://text",
         View {
             lines: vec![Line {
-                en: "This is how subtitles will look.".into(),
-                ru: "Так будут выглядеть субтитры.".into(),
+                original: "This is how subtitles will look.".into(),
+                text: "Так будут выглядеть субтитры.".into(),
+                lang: "en".into(),
                 live: false,
             }],
         },
@@ -482,23 +658,46 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// Speech in, Russian lines out, at real-time pace; prints when each line appears.
-    /// DICTT_MT=/path/opus-mt-en-ru DICTT_EN_SPEECH=/path/en-16k.f32 cargo test pipeline -- --ignored --nocapture
+    /// Speech in, translated lines out, at real-time pace; prints when each line appears.
+    /// DICTT_OPUS: a folder with one folder per model id (config.json, source.spm, vocab.json and
+    /// model.safetensors or the f16 weights); DICTT_ASR: a .tzf model; DICTT_SPEECH: f32le 16 kHz;
+    /// DICTT_TARGET: "ru"; DICTT_EXPECT: a word the translation must contain.
+    /// cargo test pipeline -- --ignored --nocapture
     #[test]
     #[ignore = "needs the speech and translation models"]
-    fn pipeline_shows_russian_while_speaking() {
-        let (Ok(mt), Ok(speech)) = (std::env::var("DICTT_MT"), std::env::var("DICTT_EN_SPEECH"))
-        else {
+    fn pipeline_shows_translation_while_speaking() {
+        let (Ok(opus), Ok(asr), Ok(speech)) = (
+            std::env::var("DICTT_OPUS"),
+            std::env::var("DICTT_ASR"),
+            std::env::var("DICTT_SPEECH"),
+        ) else {
             return;
         };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
-        crate::asr::load_files(&root.join("en-ru-uk.tzf"), &root.join("silero_vad.onnx"))
-            .expect("speech model");
-        let mut t = translate::Translator::load(Path::new(&mt)).expect("translation model");
+        let target = std::env::var("DICTT_TARGET").unwrap_or_else(|_| "ru".into());
+        let mut dirs = HashMap::new();
+        for m in catalog::MODELS {
+            let d = Path::new(&opus).join(m.id);
+            if d.join("model.safetensors").exists() && !d.join(translate::WEIGHTS).exists() {
+                let t0 = Instant::now();
+                translate::convert(&d.join("model.safetensors"), &d.join(translate::WEIGHTS))
+                    .expect("converts");
+                println!("{} converted in {} ms", m.id, t0.elapsed().as_millis());
+            }
+            dirs.insert(m.id, d);
+        }
+        let vad = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models/silero_vad.onnx");
+        let mut models = tinyasr::Models::load(tinyasr::Files {
+            asr: &std::fs::read(&asr).expect("asr model"),
+            vad: &std::fs::read(vad).expect("vad"),
+        })
+        .expect("speech model");
+        models.set_threads(2);
+        let langs: Vec<String> = models.langs().iter().map(|s| s.to_string()).collect();
+        let mut t = Router::with_dirs(dirs, &target);
         let bytes = std::fs::read(speech).expect("audio");
-        let audio: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        let audio: Vec<f32> =
+            bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
 
-        let (models, langs) = crate::asr::active_for("en").expect("english");
         let (asr_tx, asr_rx) = mpsc::channel();
         let (text_tx, text_rx) = mpsc::channel();
         let asr = std::thread::spawn(move || recognize(&models, langs, asr_rx, text_tx));
@@ -516,20 +715,29 @@ mod tests {
         });
 
         let mut board = Board::new();
-        let mut first_ru: Option<Duration> = None;
+        let mut first: Option<Duration> = None;
         let mut finals = vec![];
-        let mut worst_lag = Duration::ZERO;
+        let mut worst = Duration::ZERO;
+        let mut langs_heard = vec![];
         while let Ok(m) = text_rx.recv() {
             let mut live = None;
             let mut stop = false;
             for m in std::iter::once(m).chain(text_rx.try_iter()) {
                 match m {
+                    TextMsg::Lang(l) => {
+                        println!("{:>6} ms  LANG {l}", start.elapsed().as_millis());
+                        t.src = l.clone();
+                        board.set_lang(&l);
+                        langs_heard.push(l);
+                        live = None;
+                    }
                     TextMsg::Commit(text) if !text.is_empty() => {
                         let t0 = Instant::now();
                         board.commit(&text, &mut t);
-                        worst_lag = worst_lag.max(t0.elapsed());
-                        finals.push(board.view().last().cloned().unwrap());
-                        println!("{:>6} ms  COMMIT {text}", start.elapsed().as_millis());
+                        worst = worst.max(t0.elapsed());
+                        let l = board.view().last().cloned().unwrap();
+                        println!("{:>6} ms  COMMIT {} | {}", start.elapsed().as_millis(), l.original, l.text);
+                        finals.push(l);
                     }
                     TextMsg::Live(text) => live = Some(text),
                     TextMsg::Stop => stop = true,
@@ -541,12 +749,12 @@ mod tests {
             {
                 let t0 = Instant::now();
                 board.live(&text, &mut t, Instant::now());
-                worst_lag = worst_lag.max(t0.elapsed());
+                worst = worst.max(t0.elapsed());
                 if let Some(l) = board.view().last()
-                    && !l.ru.is_empty()
+                    && !l.text.is_empty()
                 {
-                    first_ru.get_or_insert(start.elapsed());
-                    println!("{:>6} ms  live  {} | {}", start.elapsed().as_millis(), l.en, l.ru);
+                    first.get_or_insert(start.elapsed());
+                    println!("{:>6} ms  live  {} | {}", start.elapsed().as_millis(), l.original, l.text);
                 }
             }
             if stop {
@@ -555,15 +763,14 @@ mod tests {
         }
         feeder.join().unwrap();
         asr.join().unwrap();
-        for l in board.view() {
-            println!("SHOWN: {} | {}", l.en, l.ru);
-        }
-        println!("first Russian at {first_ru:?}, slowest translation {worst_lag:?}");
+        println!(
+            "languages {langs_heard:?}, first translation at {first:?}, slowest step {worst:?} (includes model loading)"
+        );
         assert!(!finals.is_empty(), "nothing recognized");
-        let all: String = finals.iter().map(|l| l.ru.to_lowercase()).collect();
-        assert!(all.contains("пятниц"), "unexpected translation: {all}");
-        // the first words are on screen within ~2 s of speech starting
-        assert!(first_ru.unwrap() < Duration::from_millis(2500));
-        assert!(worst_lag < Duration::from_millis(1000));
+        if let Ok(word) = std::env::var("DICTT_EXPECT") {
+            let all: String = finals.iter().map(|l| l.text.to_lowercase()).collect();
+            assert!(all.contains(&word.to_lowercase()), "unexpected translation: {all}");
+        }
+        assert!(first.unwrap() < Duration::from_millis(3000));
     }
 }

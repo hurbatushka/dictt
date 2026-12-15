@@ -58,6 +58,10 @@ export type SubtitlesSource = "system" | "microphone";
 type SubtitlesSettings = {
   /** звук компьютера (созвон, видео) или микрофон */
   source: SubtitlesSource;
+  /** модель tinyasr: среди её языков язык речи определяется сам */
+  group: string;
+  /** язык субтитров */
+  target: string;
   /** размер русского текста, px */
   fontSize: number;
   /** показывать английский текст над переводом */
@@ -126,7 +130,14 @@ export const DEFAULT_SETTINGS: Settings = {
   historyEnabled: true,
   clipboardHistory: true,
   meetings: { folder: "", systemAudio: true, summary: true, consentSeen: false },
-  subtitles: { source: "system", fontSize: 26, original: false, shortcut: "Alt+Shift+KeyS" },
+  subtitles: {
+    source: "system",
+    group: "en-es-it-pt",
+    target: "ru",
+    fontSize: 26,
+    original: false,
+    shortcut: "Alt+Shift+KeyS",
+  },
   learn: true,
 };
 

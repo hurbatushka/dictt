@@ -8,7 +8,8 @@ export function useSubtitles() {
   const [status, setStatus] = useState<SubtitlesStatus>({
     running: false,
     modelReady: false,
-    modelMb: 310,
+    downloadMb: 0,
+    diskMb: 0,
   });
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);

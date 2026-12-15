@@ -41,8 +41,8 @@ export function SubtitlesWindow() {
           // ключ по порядку: живая строка меняет текст, но остаётся той же строкой
           // biome-ignore lint/suspicious/noArrayIndexKey: строки — позиции на экране
           <p className="sub__line" data-live={l.live || undefined} key={i}>
-            {s.original && <span className="sub__en">{l.en}</span>}
-            <span className="sub__ru">{l.ru || "…"}</span>
+            {s.original && l.lang !== s.target && <span className="sub__en">{l.original}</span>}
+            <span className="sub__ru">{l.text || "…"}</span>
           </p>
         ))}
       </div>

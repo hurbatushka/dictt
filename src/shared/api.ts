@@ -68,12 +68,17 @@ export type MeetingLine = { who: string; at: number; text: string };
 export type SubtitlesStatus = {
   running: boolean;
   source?: "system" | "microphone" | null;
-  /** модель перевода скачана */
+  /** все модели для выбранных языков скачаны */
   modelReady: boolean;
-  modelMb: number;
+  /** сколько ещё скачать, МБ */
+  downloadMb: number;
+  /** сколько модели перевода занимают на диске, МБ */
+  diskMb: number;
+  /** язык, который слышно сейчас */
+  lang?: string | null;
   error?: string | null;
 };
-export type SubtitleLine = { en: string; ru: string; live: boolean };
+export type SubtitleLine = { original: string; text: string; lang: string; live: boolean };
 
 type Commands = {
   subtitles_status: { args: undefined; ret: SubtitlesStatus };
@@ -221,7 +226,12 @@ function toneWav(): string {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // браузерный режим: встреча «идёт», реплики появляются раз в пару секунд
-let subtitlesMemory: SubtitlesStatus = { running: false, modelReady: false, modelMb: 310 };
+let subtitlesMemory: SubtitlesStatus = {
+  running: false,
+  modelReady: false,
+  downloadMb: 960,
+  diskMb: 470,
+};
 let meetingMemory: MeetingStatus = { recording: false, systemAudio: false };
 let meetingTimer: ReturnType<typeof setInterval> | undefined;
 const MOCK_LINES: MeetingLine[] = [
@@ -285,21 +295,26 @@ const fallbacks: {
   subtitles_status: async () => subtitlesMemory,
   set_subtitles: async ({ on }) => {
     if (on && !subtitlesMemory.modelReady) throw "Сначала скачайте модель перевода";
-    subtitlesMemory = { ...subtitlesMemory, running: on, source: on ? "system" : null };
+    subtitlesMemory = {
+      ...subtitlesMemory,
+      running: on,
+      source: on ? "system" : null,
+      lang: on ? "es" : null,
+    };
     emitLocal("subtitles://status", subtitlesMemory);
     return subtitlesMemory;
   },
   download_subtitles_model: async () => {
-    const total = subtitlesMemory.modelMb * 1_000_000;
+    const total = subtitlesMemory.downloadMb * 1_000_000;
     for (let i = 1; i <= 25; i++) {
       await sleep(80);
       emitLocal("subtitles://progress", { done: (total * i) / 25, total });
     }
-    subtitlesMemory = { ...subtitlesMemory, modelReady: true };
+    subtitlesMemory = { ...subtitlesMemory, modelReady: true, downloadMb: 0 };
     return subtitlesMemory;
   },
   remove_subtitles_model: async () => {
-    subtitlesMemory = { ...subtitlesMemory, running: false, modelReady: false };
+    subtitlesMemory = { ...subtitlesMemory, running: false, modelReady: false, downloadMb: 960 };
     return subtitlesMemory;
   },
   preview_subtitles: async () => {},
