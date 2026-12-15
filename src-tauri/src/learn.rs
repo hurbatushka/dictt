@@ -1,12 +1,25 @@
-//! Learning from corrections: after dictt pastes text, it watches the focused field for a while.
+//! Learning from corrections: after dictt inserts text, it watches the focused field for a while.
 //! If the user fixes one to three words of what was inserted (ёдеск → Yodesk), the indicator
-//! offers to add the pair to the dictionary. macOS only for now (Accessibility API).
+//! offers to add the pair to the dictionary. The field is read through the Accessibility API on
+//! macOS and UI Automation on Windows.
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 /// Bumped by every new dictation: a running watcher then stops.
 static GEN: AtomicU64 = AtomicU64::new(0);
+
+/// How long the inserted text may take to show up in the field: paste and live typing land
+/// asynchronously, and Chromium/Electron build their accessibility tree on the first request.
+const APPEAR: Duration = Duration::from_secs(3);
+/// How long the field is watched for a correction.
+const WATCH: Duration = Duration::from_secs(45);
+/// A pause in typing this long means the correction is finished.
+const SETTLE: Duration = Duration::from_millis(2500);
+const POLL: Duration = Duration::from_millis(200);
+/// A big document (code editor, long note) would be read again on every poll: skip it.
+const MAX_FIELD: usize = 20_000;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Suggestion {
@@ -20,6 +33,20 @@ pub fn cancel() {
 
 fn clean(w: &str) -> &str {
     w.trim_matches(|c: char| !c.is_alphanumeric())
+}
+
+/// Field text as apps report it differs in small ways from what was typed: web editors turn
+/// spaces into no-break spaces, Windows controls use CRLF, some insert zero-width marks.
+fn norm(s: &str) -> String {
+    s.replace("\r\n", "\n")
+        .chars()
+        .filter(|c| !matches!(c, '\u{200b}' | '\u{feff}'))
+        .map(|c| match c {
+            '\r' => '\n',
+            '\u{a0}' | '\u{202f}' => ' ',
+            c => c,
+        })
+        .collect()
 }
 
 /// The replaced words when `b` is `a` with one to three words changed.
@@ -55,9 +82,47 @@ pub fn find_edit(inserted: &str, before: &str, after: &str) -> Option<Suggestion
     word_change(inserted, &after[prefix.len()..after.len() - suffix.len()])
 }
 
+/// Follows the field's text and remembers the latest correction seen. A chat clears the field
+/// right after the fix when the message is sent, so the last correction is kept, not only the
+/// text at the end.
+struct Tracker {
+    inserted: String,
+    before: String,
+    last: String,
+    changed_at: Instant,
+    best: Option<Suggestion>,
+}
+
+impl Tracker {
+    fn new(inserted: String, before: String) -> Self {
+        Tracker { inserted, last: before.clone(), before, changed_at: Instant::now(), best: None }
+    }
+
+    /// Takes a new reading of the field.
+    fn see(&mut self, v: String) {
+        if v == self.last {
+            return;
+        }
+        if v == self.before {
+            // the user put the text back as it was
+            self.best = None;
+        } else if let Some(s) = find_edit(&self.inserted, &self.before, &v) {
+            self.best = Some(s);
+        }
+        self.last = v;
+        self.changed_at = Instant::now();
+    }
+
+    /// The user edited the field and then paused.
+    fn settled(&self) -> bool {
+        self.last != self.before && self.changed_at.elapsed() > SETTLE
+    }
+}
+
 #[cfg(target_os = "macos")]
-mod ax {
+mod field {
     use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+    use core_foundation::boolean::CFBoolean;
     use core_foundation::string::{CFString, CFStringRef};
     use std::ffi::c_void;
 
@@ -65,22 +130,17 @@ mod ax {
     unsafe extern "C" {
         fn AXUIElementCreateSystemWide() -> *const c_void;
         fn AXUIElementCopyAttributeValue(el: *const c_void, attr: CFStringRef, value: *mut CFTypeRef) -> i32;
+        fn AXUIElementSetAttributeValue(el: *const c_void, attr: CFStringRef, value: CFTypeRef) -> i32;
         fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> bool;
         fn CFGetTypeID(cf: CFTypeRef) -> usize;
         fn CFStringGetTypeID() -> usize;
     }
 
     /// An owned AXUIElement.
-    pub struct Element(CFTypeRef);
-    unsafe impl Send for Element {}
-    impl Drop for Element {
+    pub struct Field(CFTypeRef);
+    impl Drop for Field {
         fn drop(&mut self) {
             unsafe { CFRelease(self.0) };
-        }
-    }
-    impl PartialEq for Element {
-        fn eq(&self, o: &Self) -> bool {
-            unsafe { CFEqual(self.0, o.0) }
         }
     }
 
@@ -92,75 +152,200 @@ mod ax {
         (err == 0 && !v.is_null()).then_some(v)
     }
 
-    pub fn focused() -> Option<Element> {
-        // SAFETY: plain Accessibility calls; every +1 reference is released.
-        unsafe {
-            let sys = AXUIElementCreateSystemWide();
-            let el = attr(sys, "AXFocusedUIElement");
-            CFRelease(sys);
-            el.map(Element)
+    pub struct Reader;
+
+    impl Reader {
+        /// Chrome and Electron apps (Slack, VS Code, Claude…) expose their text fields only after
+        /// an assistive app asks for it: this is the switch they listen to, as VoiceOver does.
+        pub fn new() -> Option<Self> {
+            // SAFETY: plain Accessibility calls; every +1 reference is released.
+            unsafe {
+                let sys = AXUIElementCreateSystemWide();
+                if let Some(app) = attr(sys, "AXFocusedApplication") {
+                    let key = CFString::new("AXManualAccessibility");
+                    let yes = CFBoolean::true_value();
+                    AXUIElementSetAttributeValue(app, key.as_concrete_TypeRef(), yes.as_CFTypeRef());
+                    CFRelease(app);
+                }
+                CFRelease(sys);
+            }
+            Some(Reader)
+        }
+
+        pub fn focused(&self) -> Option<Field> {
+            // SAFETY: plain Accessibility calls; every +1 reference is released.
+            unsafe {
+                let sys = AXUIElementCreateSystemWide();
+                let el = attr(sys, "AXFocusedUIElement");
+                CFRelease(sys);
+                el.map(Field)
+            }
+        }
+
+        pub fn same(&self, a: &Field, b: &Field) -> bool {
+            unsafe { CFEqual(a.0, b.0) }
+        }
+
+        pub fn value(&self, el: &Field) -> Option<String> {
+            let v = attr(el.0, "AXValue")?;
+            // SAFETY: v is a +1 CFTypeRef; wrapped as CFString only when it is one.
+            unsafe {
+                if CFGetTypeID(v) != CFStringGetTypeID() {
+                    CFRelease(v);
+                    return None;
+                }
+                Some(CFString::wrap_under_create_rule(v as CFStringRef).to_string())
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod field {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    };
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+        IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
+    };
+
+    pub struct Field(IUIAutomationElement);
+
+    /// UI Automation client for the watcher thread. COM stays initialized while it lives.
+    pub struct Reader {
+        uia: Option<IUIAutomation>,
+        com: bool,
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            self.uia = None;
+            if self.com {
+                unsafe { CoUninitialize() };
+            }
         }
     }
 
-    pub fn value(el: &Element) -> Option<String> {
-        let v = attr(el.0, "AXValue")?;
-        // SAFETY: v is a +1 CFTypeRef; wrapped as CFString only when it is one.
-        unsafe {
-            if CFGetTypeID(v) != CFStringGetTypeID() {
-                CFRelease(v);
-                return None;
+    impl Reader {
+        pub fn new() -> Option<Self> {
+            // SAFETY: COM is initialized on this thread before the automation object is made,
+            // and uninitialized in Drop after it is released.
+            unsafe {
+                let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+                let uia = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok();
+                let r = Reader { uia, com };
+                r.uia.is_some().then_some(r)
             }
-            Some(CFString::wrap_under_create_rule(v as CFStringRef).to_string())
+        }
+
+        fn uia(&self) -> &IUIAutomation {
+            self.uia.as_ref().expect("made in new")
+        }
+
+        pub fn focused(&self) -> Option<Field> {
+            unsafe { self.uia().GetFocusedElement() }.ok().map(Field)
+        }
+
+        pub fn same(&self, a: &Field, b: &Field) -> bool {
+            unsafe { self.uia().CompareElements(&a.0, &b.0) }.is_ok_and(|r| r.as_bool())
+        }
+
+        /// The text of an edit box (Value pattern) or a rich editor (Text pattern).
+        pub fn value(&self, f: &Field) -> Option<String> {
+            // SAFETY: COM calls on live interfaces owned by this thread.
+            unsafe {
+                if f.0.CurrentIsPassword().is_ok_and(|p| p.as_bool()) {
+                    return None;
+                }
+                if let Ok(p) = f.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+                    && let Ok(v) = p.CurrentValue()
+                    && !v.is_empty()
+                {
+                    return Some(v.to_string());
+                }
+                let p = f.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).ok()?;
+                let text = p.DocumentRange().ok()?.GetText(super::MAX_FIELD as i32 + 1).ok()?;
+                Some(text.to_string())
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+mod field {
+    pub struct Field;
+    pub struct Reader;
+    impl Reader {
+        pub fn new() -> Option<Self> {
+            None
+        }
+        pub fn focused(&self) -> Option<Field> {
+            None
+        }
+        pub fn same(&self, _a: &Field, _b: &Field) -> bool {
+            false
+        }
+        pub fn value(&self, _f: &Field) -> Option<String> {
+            None
         }
     }
 }
 
 /// Watches the focused field after an insertion and offers a dictionary entry for a correction.
-#[cfg(target_os = "macos")]
 pub fn watch(app: &AppHandle, inserted: String) {
-    use std::time::{Duration, Instant};
     let generation = GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    let live = move || GEN.load(Ordering::Relaxed) == generation;
     let app = app.clone();
     let _ = std::thread::Builder::new().name("dictt-learn".into()).spawn(move || {
-        std::thread::sleep(Duration::from_millis(500));
-        let Some(el) = ax::focused() else { return };
-        let Some(before) = ax::value(&el) else { return };
-        // a big document (code editor, long note) would be read again every 0.6 s: skip it
-        if before.len() > 20_000 || !before.contains(&inserted) {
+        let Some(r) = field::Reader::new() else { return };
+        let inserted = norm(inserted.trim());
+        let read = |f: &field::Field| r.value(f).map(|v| norm(&v));
+
+        // wait until the field shows what was inserted
+        let shown = Instant::now();
+        let (el, before) = loop {
+            std::thread::sleep(POLL);
+            if !live() {
+                return;
+            }
+            if let Some(el) = r.focused()
+                && let Some(v) = read(&el)
+                && v.contains(&inserted)
+            {
+                break (el, v);
+            }
+            if shown.elapsed() > APPEAR {
+                log::info!("learn: the field's text cannot be read here");
+                return;
+            }
+        };
+        if before.len() > MAX_FIELD {
+            log::info!("learn: the field is too big to follow");
             return;
         }
+
+        let mut t = Tracker::new(inserted, before);
         let started = Instant::now();
-        let (mut last, mut changed_at) = (before.clone(), Instant::now());
-        while started.elapsed() < Duration::from_secs(45) {
-            std::thread::sleep(Duration::from_millis(600));
-            if GEN.load(Ordering::Relaxed) != generation {
+        while started.elapsed() < WATCH && !t.settled() {
+            std::thread::sleep(POLL);
+            if !live() {
                 return;
             }
-            let left = ax::focused().is_none_or(|f| f != el);
-            if !left && let Some(v) = ax::value(&el) && v != last {
-                last = v;
-                changed_at = Instant::now();
-                continue;
-            }
-            // the user stopped typing for a moment, or moved on to another field
-            let settled = left || changed_at.elapsed() > Duration::from_millis(2500);
-            if settled && last != before {
-                if let Some(s) = find_edit(&inserted, &before, &last) {
-                    offer(&app, s);
-                }
-                return;
-            }
-            if left {
-                return;
-            }
+            // the user moved on to another field or window
+            let Some(v) = r.focused().filter(|f| r.same(f, &el)).and_then(|_| read(&el)) else {
+                break;
+            };
+            t.see(v);
+        }
+        match t.best {
+            Some(s) => offer(&app, s),
+            None if t.last != t.before => log::info!("learn: the edit is not a word correction"),
+            None => {}
         }
     });
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn watch(_app: &AppHandle, _inserted: String) {}
-
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn offer(app: &AppHandle, s: Suggestion) {
     use tauri::Emitter;
     let known = crate::settings::current(app)
@@ -202,5 +387,39 @@ mod tests {
         assert_eq!(find_edit("привет как дела у тебя", "привет как дела у тебя", "совсем другой текст тут вот"), None);
         assert_eq!(find_edit("привет мир", "привет мир", "Привет мир"), None);
         assert_eq!(find_edit("abc", "abc", "zzz abc"), None);
+    }
+
+    #[test]
+    fn web_and_windows_spacing() {
+        let field = norm("Привет.\r\nОткрой\u{a0}ёдеск и\u{200b} создай задачу.");
+        assert!(field.contains(&norm("Открой ёдеск и создай задачу.")));
+    }
+
+    #[test]
+    fn keeps_the_fix_after_the_message_is_sent() {
+        let ins = "открой ёдеск и создай задачу";
+        let mut t = Tracker::new(ins.into(), ins.into());
+        t.see("открой  и создай задачу".into());
+        t.see("открой Yodesk и создай задачу".into());
+        t.see(String::new());
+        assert_eq!(t.best, s("ёдеск", "Yodesk"));
+    }
+
+    #[test]
+    fn undoing_the_fix_drops_it() {
+        let ins = "открой ёдеск и создай задачу";
+        let mut t = Tracker::new(ins.into(), ins.into());
+        t.see("открой Yodesk и создай задачу".into());
+        t.see(ins.into());
+        assert_eq!(t.best, None);
+    }
+
+    #[test]
+    fn typing_on_after_the_fix_keeps_it() {
+        let ins = "открой ёдеск и создай задачу.";
+        let mut t = Tracker::new(ins.into(), ins.into());
+        t.see("открой Yodesk и создай задачу.".into());
+        t.see("открой Yodesk и создай задачу. А потом ещё одну и ещё".into());
+        assert_eq!(t.best, s("ёдеск", "Yodesk"));
     }
 }

@@ -10,7 +10,6 @@ import {
   useListTrack,
 } from "../../../shared/ds";
 import type { DictionaryEntry } from "../../../shared/settings";
-import { isMac } from "../indicator/FullscreenField";
 import { RowGroup } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import "./dictionary.css";
@@ -82,9 +81,7 @@ export function DictionarySection({ settings, update }: SectionProps) {
         rows={[
           {
             label: "Предлагать после правки",
-            caption: isMac
-              ? "Поправили слово после вставки — dictt предложит запомнить замену"
-              : "Пока работает только на Mac",
+            caption: "Поправили слово после вставки — dictt предложит запомнить замену",
             control: (
               <Switch
                 aria-label="Предлагать после правки"
