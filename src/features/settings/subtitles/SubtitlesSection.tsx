@@ -48,12 +48,7 @@ function Tiles({
   wide?: boolean;
 }) {
   return (
-    <div
-      className="langs subs__tiles"
-      data-wide={wide || undefined}
-      role="group"
-      aria-label={label}
-    >
+    <fieldset className="langs subs__tiles" data-wide={wide || undefined} aria-label={label}>
       {items.map((i) => (
         <button
           key={i.value}
@@ -65,7 +60,7 @@ function Tiles({
           <span className="lang__name">{i.label}</span>
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }
 

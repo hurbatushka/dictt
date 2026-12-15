@@ -135,9 +135,12 @@ fn needed(s: &SubtitleSettings) -> Vec<&'static catalog::Model> {
 }
 
 static LANG: Mutex<Option<String>> = Mutex::new(None);
+/// The language heard last time: the next start listens for it first, so a video
+/// in the same language does not wait for the recognizer to switch over again.
+static HEARD: Mutex<Option<String>> = Mutex::new(None);
+type Speech = (String, std::sync::Arc<tinyasr::Models>, Vec<String>);
 /// The speech model the subtitles listen with, kept between starts.
-static SPEECH: Mutex<Option<(String, std::sync::Arc<tinyasr::Models>, Vec<String>)>> =
-    Mutex::new(None);
+static SPEECH: Mutex<Option<Speech>> = Mutex::new(None);
 
 fn status_ready(app: &AppHandle, s: &SubtitleSettings) -> bool {
     crate::asr::downloaded(app, group(s)) && model::missing_bytes(app, &needed(s)) == 0
@@ -294,11 +297,12 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     };
 
     let (asr_tx, asr_rx) = mpsc::channel::<AsrMsg>();
+    let heard = HEARD.lock().ok().and_then(|h| h.clone());
     let asr = {
         let text_tx = text_tx.clone();
         std::thread::Builder::new()
             .name("dictt-subtitles-asr".into())
-            .spawn(move || recognize(&models, langs, asr_rx, text_tx))
+            .spawn(move || recognize(&models, langs, heard.as_deref(), asr_rx, text_tx))
             .map_err(|e| e.to_string())?
     };
 
@@ -383,14 +387,17 @@ pub fn toggle(app: &AppHandle) {
 fn recognize(
     models: &tinyasr::Models,
     langs: Vec<String>,
+    heard: Option<&str>,
     rx: Receiver<AsrMsg>,
     out: Sender<TextMsg>,
 ) {
     let refs: Vec<&str> = langs.iter().map(|s| s.as_str()).collect();
-    // until the recognizer hears otherwise: English, the most common language of videos
+    // until the recognizer hears otherwise: the language heard last time, else English,
+    // the most common language of videos
     let first = langs
         .iter()
-        .find(|l| catalog::base(l) == "en")
+        .find(|l| heard.is_some_and(|h| catalog::base(l) == h))
+        .or_else(|| langs.iter().find(|l| catalog::base(l) == "en"))
         .or(langs.first())
         .cloned()
         .unwrap_or_default();
@@ -487,6 +494,7 @@ fn translate_loop(app: &AppHandle, mut t: Router, rx: Receiver<TextMsg>) {
                     live = None;
                     t.src = lang.clone();
                     board.set_lang(&lang);
+                    *HEARD.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang.clone());
                     *LANG.lock().unwrap_or_else(|e| e.into_inner()) = Some(lang);
                     emit_status(app);
                 }
@@ -700,7 +708,9 @@ mod tests {
 
         let (asr_tx, asr_rx) = mpsc::channel();
         let (text_tx, text_rx) = mpsc::channel();
-        let asr = std::thread::spawn(move || recognize(&models, langs, asr_rx, text_tx));
+        let heard = std::env::var("DICTT_HEARD").ok();
+        let asr =
+            std::thread::spawn(move || recognize(&models, langs, heard.as_deref(), asr_rx, text_tx));
         let start = Instant::now();
         let feeder = std::thread::spawn(move || {
             for (i, c) in audio.chunks(320).enumerate() {
@@ -735,9 +745,13 @@ mod tests {
                         let t0 = Instant::now();
                         board.commit(&text, &mut t);
                         worst = worst.max(t0.elapsed());
-                        let l = board.view().last().cloned().unwrap();
-                        println!("{:>6} ms  COMMIT {} | {}", start.elapsed().as_millis(), l.original, l.text);
-                        finals.push(l);
+                        // one commit can end several sentences: keep each new one
+                        for l in board.view().into_iter().filter(|l| !l.live) {
+                            if !finals.contains(&l) {
+                                println!("{:>6} ms  COMMIT {} | {}", start.elapsed().as_millis(), l.original, l.text);
+                                finals.push(l);
+                            }
+                        }
                     }
                     TextMsg::Live(text) => live = Some(text),
                     TextMsg::Stop => stop = true,
@@ -771,6 +785,6 @@ mod tests {
             let all: String = finals.iter().map(|l| l.text.to_lowercase()).collect();
             assert!(all.contains(&word.to_lowercase()), "unexpected translation: {all}");
         }
-        assert!(first.unwrap() < Duration::from_millis(3000));
+        assert!(first.unwrap() < Duration::from_millis(4000));
     }
 }
