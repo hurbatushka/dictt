@@ -1,32 +1,18 @@
-import { Tabs, Text } from "../../../shared/ds";
-import type { AiMode } from "../../../shared/settings";
+import { useEffect, useState } from "react";
+import { api, type BuiltinMode } from "../../../shared/api";
+import { Button, Switch, Text } from "../../../shared/ds";
 import { RowGroup } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
+import { AppRules } from "./AppRules";
 import { KeyField } from "./KeyField";
 import { ModelPicker } from "./ModelPicker";
+import { allModes, ModesBlock } from "./ModesBlock";
 import { ProviderChips } from "./ProviderChips";
 import { PROVIDERS } from "./providers";
 import { TestBlock } from "./TestBlock";
 import { useAiKey } from "./useAiKey";
 import { useAiModels } from "./useAiModels";
 import "./ai.css";
-import { api } from "../../../shared/api";
-import { Button, Switch } from "../../../shared/ds";
-
-const MODES = [
-  { value: "clean", label: "Почистить" },
-  { value: "rewrite", label: "Переписать" },
-  { value: "structure", label: "Структурировать" },
-  { value: "task", label: "Задача агенту" },
-] as const;
-
-const HINTS: Record<AiMode, string> = {
-  clean: "Знаки препинания, без «э-э» и повторов. Слова ваши.",
-  rewrite: "Связный письменный текст: ИИ может перестроить фразы.",
-  structure:
-    "Мысли подряд превращаются в вводную фразу и пронумерованный список: похожее объединено, порядок логичный.",
-  task: "Поток мыслей, недовольство и «э-э» превращаются в постановку: цель, требования, критерии готовности.",
-};
 
 export function AiSection({ settings, update }: SectionProps) {
   const ai = settings.ai;
@@ -36,6 +22,10 @@ export function AiSection({ settings, update }: SectionProps) {
   const local = PROVIDERS.find((p) => p.id === ai.provider)?.local ?? false;
   const models = useAiModels(ai.provider, local || keyState.stored, ai.baseUrl);
   const hint = local || keyState.stored ? undefined : "Сначала сохраните ключ";
+  const [builtins, setBuiltins] = useState<BuiltinMode[]>([]);
+  useEffect(() => {
+    api.aiBuiltinModes().then(setBuiltins);
+  }, []);
 
   return (
     <Section
@@ -60,15 +50,12 @@ export function AiSection({ settings, update }: SectionProps) {
         ]}
       />
       <div className="ai__body" data-off={!ai.enabled} {...(ai.enabled ? {} : { inert: "" })}>
-        <FieldBlock label="Что делать" hint={HINTS[ai.mode]}>
-          <Tabs
-            variant="segmented"
-            items={[...MODES]}
-            value={ai.mode}
-            onValueChange={(mode) => patch({ mode })}
-            aria-label="Что делать"
-          />
-        </FieldBlock>
+        {builtins.length > 0 && (
+          <>
+            <ModesBlock ai={ai} patch={patch} builtins={builtins} />
+            <AppRules ai={ai} patch={patch} modes={allModes(ai, builtins)} />
+          </>
+        )}
         <RowGroup
           rows={[
             {

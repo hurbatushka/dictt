@@ -1,4 +1,5 @@
 mod ai;
+mod apps;
 mod asr;
 mod audio;
 mod clipboard;
@@ -15,6 +16,7 @@ mod logging;
 mod meeting;
 mod permissions;
 mod settings;
+mod stats;
 mod system_audio;
 mod tray;
 mod updater;
@@ -37,6 +39,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -56,6 +59,8 @@ pub fn run() {
             commands::prepare_language,
             commands::permissions_status,
             commands::open_permission_settings,
+            commands::request_accessibility,
+            commands::restart_app,
             commands::open_logs,
             commands::clear_ai_context,
             commands::start_dictation,
@@ -68,6 +73,10 @@ pub fn run() {
             commands::has_ai_key,
             commands::list_ai_models,
             commands::test_ai,
+            commands::running_apps,
+            commands::get_stats,
+            commands::pending_update,
+            commands::ai_builtin_modes,
             commands::get_history,
             commands::delete_history_item,
             commands::clear_history,

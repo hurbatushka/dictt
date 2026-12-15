@@ -1,0 +1,110 @@
+.onb {
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.onb__head {
+  padding: var(--art-space-4) var(--art-space-5);
+}
+.onb__body {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  /* оптический центр: чуть выше середины */
+  padding: var(--art-space-6) var(--art-space-5) 12vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-3);
+}
+.onb__steps {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  padding: var(--art-space-2);
+  margin-top: var(--art-space-3);
+}
+.onb__track {
+  border-radius: var(--art-radius-lg);
+}
+.onb__step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-3);
+  padding: var(--art-space-3);
+}
+.onb__num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--art-fill, var(--art-border));
+  color: var(--art-fg-2);
+  font-size: var(--art-text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 200ms,
+    color 200ms;
+}
+.onb__step[data-done="true"] .onb__num {
+  background: var(--art-accent);
+  color: var(--art-on-accent, #fff);
+}
+.onb__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.onb__action,
+.onb__buttons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-1);
+}
+.onb__level {
+  width: 96px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--art-fill, var(--art-border));
+}
+.onb__level > span {
+  display: block;
+  height: 100%;
+  background: var(--art-accent);
+  transform-origin: left;
+  transition: transform 80ms linear;
+}
+.onb__try {
+  width: 100%;
+  resize: none;
+  padding: var(--art-space-3);
+  border: 1px solid var(--art-border);
+  border-radius: var(--art-radius-lg);
+  background: var(--art-bg-raised);
+  color: var(--art-fg);
+  font: inherit;
+  outline: none;
+  transition: border-color 150ms;
+}
+.onb__try:focus {
+  border-color: var(--art-accent);
+}
+.onb__try::placeholder {
+  color: var(--art-fg-3);
+}
+.onb__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--art-space-2);
+  margin-top: var(--art-space-3);
+}

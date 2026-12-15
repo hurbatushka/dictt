@@ -137,6 +137,19 @@ pub async fn permissions_status() -> permissions::PermissionsStatus {
     permissions::status()
 }
 
+/// Shows the macOS dialog that leads to Accessibility settings.
+#[tauri::command]
+pub async fn request_accessibility() -> bool {
+    permissions::accessibility(true)
+}
+
+/// Restarts dictt: the macOS key listener only starts hearing keys after a restart
+/// once «Мониторинг ввода» is granted.
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 #[tauri::command]
 pub async fn open_permission_settings(kind: String) {
     permissions::open_settings(&kind);
@@ -212,6 +225,39 @@ pub async fn list_ai_models(
 pub async fn test_ai(app: AppHandle) -> Result<ai::TestResult, String> {
     let s = settings::current(&app);
     blocking(move || ai::test(&s)).await
+}
+
+/// An update found by the background check before the settings window opened.
+#[tauri::command]
+pub fn pending_update() -> Option<serde_json::Value> {
+    updater::found()
+}
+
+#[tauri::command]
+pub fn get_stats(app: AppHandle) -> crate::stats::Stats {
+    crate::stats::get(&app)
+}
+
+/// Apps with windows, for the «по программам» list in AI settings.
+#[tauri::command]
+pub async fn running_apps() -> Result<Vec<crate::apps::App>, String> {
+    blocking(crate::apps::running).await
+}
+
+#[derive(serde::Serialize)]
+pub struct BuiltinMode {
+    id: &'static str,
+    name: &'static str,
+    prompt: &'static str,
+}
+
+/// Built-in AI modes with their default instructions, so settings can show and reset them.
+#[tauri::command]
+pub fn ai_builtin_modes() -> Vec<BuiltinMode> {
+    ai::BUILTIN
+        .iter()
+        .map(|&(id, name, prompt)| BuiltinMode { id, name, prompt })
+        .collect()
 }
 
 #[tauri::command]

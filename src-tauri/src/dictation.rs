@@ -43,6 +43,8 @@ struct Active {
     rec: Recorder,
     asr: AsrSession,
     live: Option<LiveTyper>,
+    /// when the microphone opened: speaking time for the stats
+    started: Instant,
 }
 
 struct Inner {
@@ -199,7 +201,7 @@ impl Dictation {
         });
         match rec {
             Ok(rec) => {
-                g.active = Some(Active { rec, asr, live });
+                g.active = Some(Active { rec, asr, live, started: Instant::now() });
                 hud::show(&self.app);
                 self.set_state(&mut g, DState::Listening, None);
             }
@@ -242,18 +244,25 @@ impl Dictation {
         };
         let me = self.clone();
         std::thread::spawn(move || {
-            let (text, live) = match active {
-                Some(Active { rec, asr, live }) => {
+            let (text, live, spoke) = match active {
+                Some(Active { rec, asr, live, started }) => {
+                    let spoke = started.elapsed();
                     drop(rec);
-                    (asr.finish(), live)
+                    (asr.finish(), live, spoke)
                 }
-                None => (String::new(), None),
+                None => (String::new(), None, Duration::ZERO),
             };
-            me.complete(text, live, generation);
+            me.complete(text, live, generation, spoke);
         });
     }
 
-    fn complete(self: &Arc<Self>, raw: String, live: Option<LiveTyper>, generation: u64) {
+    fn complete(
+        self: &Arc<Self>,
+        raw: String,
+        live: Option<LiveTyper>,
+        generation: u64,
+        spoke: Duration,
+    ) {
         let s = settings::current(&self.app);
         log::info!("recognized {} chars", raw.trim().chars().count());
         let mut text = insert::apply_dictionary(raw.trim(), &s.dictionary)
@@ -261,7 +270,9 @@ impl Dictation {
             .to_string();
         // AI post-processing runs without the lock; any failure falls back to the raw text
         if s.ai.enabled && !text.is_empty() {
-            match ai::process(&s, &text) {
+            // the app the text goes into decides the mode (Mail: a letter, Cursor: a task)
+            let target = crate::apps::frontmost().map(|a| a.id);
+            match ai::process(&s, &text, target.as_deref()) {
                 Ok(t) => text = t,
                 Err(e) => log::warn!("ai processing failed, using raw text: {e}"),
             }
@@ -304,6 +315,7 @@ impl Dictation {
                 }
                 // history has its own locks: never touch it while holding the dictation lock
                 drop(g);
+                crate::stats::record(&self.app, &text, spoke);
                 if s.history_enabled {
                     let entry = history::add(&self.app, history::Kind::Dictated, &text);
                     let _ = self.app.emit("history://added", entry);

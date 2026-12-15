@@ -24,7 +24,12 @@ export type IndicatorSettings = {
   edge: EdgeStyle;
 };
 
-export type AiMode = "clean" | "rewrite" | "structure" | "task";
+/** Встроенный режим (clean, rewrite, structure, task) или id своего режима. */
+export type AiMode = string;
+/** Свой режим: название и инструкция для ИИ. */
+export type CustomMode = { id: string; name: string; prompt: string };
+/** В этой программе свой режим; mode "off" — без ИИ. */
+export type AppRule = { app: string; name: string; mode: string };
 export type AiProvider =
   | "openrouter"
   | "openai"
@@ -35,7 +40,12 @@ export type AiProvider =
   | "lmstudio";
 export type AiSettings = {
   enabled: boolean;
+  /** режим по умолчанию */
   mode: AiMode;
+  /** свои формулировки встроенных режимов, по id */
+  prompts: Record<string, string>;
+  modes: CustomMode[];
+  apps: AppRule[];
   provider: AiProvider;
   model: string;
   baseUrl: string;
@@ -77,6 +87,8 @@ export type Settings = {
   meetings: MeetingsSettings;
   /** предлагать добавить в словарь слово, которое поправили после вставки */
   learn: boolean;
+  /** первая настройка пройдена или пропущена */
+  onboarded: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -105,6 +117,9 @@ export const DEFAULT_SETTINGS: Settings = {
   ai: {
     enabled: false,
     mode: "clean",
+    prompts: {},
+    modes: [],
+    apps: [],
     provider: "openrouter",
     model: "",
     baseUrl: "",
@@ -114,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardHistory: true,
   meetings: { folder: "", systemAudio: true, summary: true, consentSeen: false },
   learn: true,
+  onboarded: false,
 };
 
 export const COLORS: { id: ColorName; name: string; rgb: string }[] = [

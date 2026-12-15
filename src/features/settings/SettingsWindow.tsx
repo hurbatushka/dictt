@@ -15,7 +15,9 @@ import {
   SideItem,
 } from "../../shared/ds";
 import { useSettings } from "../../shared/useSettings";
+import { Onboarding } from "../onboarding/Onboarding";
 import { AboutSection } from "./about/AboutSection";
+import { UpdateBanner } from "./about/UpdateBanner";
 import { useUpdater } from "./about/useUpdater";
 import { AiSection } from "./ai/AiSection";
 import { Brand } from "./Brand";
@@ -45,7 +47,7 @@ type Id =
   | "about";
 
 export function SettingsWindow() {
-  const { settings, update } = useSettings();
+  const { settings, update, loaded } = useSettings();
   const dictationError = useDictationError();
   const updater = useUpdater();
   const history = useHistory("dictated");
@@ -84,6 +86,9 @@ export function SettingsWindow() {
       }}
     />
   );
+
+  if (!loaded) return null;
+  if (!settings.onboarded) return <Onboarding settings={settings} update={update} />;
 
   return (
     <div className="settings">
@@ -134,6 +139,9 @@ export function SettingsWindow() {
         </SideGroup>
       </Sidebar>
       <main className="settings__main" key={active}>
+        {active !== "about" && (
+          <UpdateBanner updater={updater} onDetails={() => setActive("about")} />
+        )}
         {dictationError && (
           <div role="alert">
             <Notice

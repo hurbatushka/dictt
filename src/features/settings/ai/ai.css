@@ -89,3 +89,55 @@
 .ai__opt[data-current="true"] {
   color: var(--art-accent);
 }
+.ai__pop--narrow {
+  width: 280px;
+}
+.ai__mode {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--art-space-3);
+  padding: var(--art-space-4);
+  margin-top: var(--art-space-2);
+}
+.ai__mode .fb {
+  align-items: stretch;
+}
+.ai__prompt {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  padding: var(--art-space-3);
+  border: 1px solid var(--art-border);
+  border-radius: var(--art-radius-lg);
+  background: var(--art-bg);
+  color: var(--art-fg);
+  font: inherit;
+  font-size: var(--art-text-sm);
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 150ms;
+}
+.ai__prompt:hover {
+  border-color: var(--art-border-strong, var(--art-fg-3));
+}
+.ai__prompt:focus {
+  border-color: var(--art-accent);
+}
+.ai__prompt::placeholder {
+  color: var(--art-fg-3);
+}
+.ai__apps {
+  align-self: stretch;
+  margin-bottom: var(--art-space-1);
+}
+.ai__app {
+  display: flex;
+  align-items: center;
+  gap: var(--art-space-1);
+}
+/* выпадающий список у правого края карточки раскрывается влево */
+.ai__app .ai__pop {
+  left: auto;
+  right: 0;
+}

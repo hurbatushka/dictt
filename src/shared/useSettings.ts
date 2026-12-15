@@ -7,6 +7,8 @@ export type UpdateSettings = (patch: Partial<Settings>, opts?: { debounce?: bool
 /** Настройки с мгновенным локальным обновлением, сохранением через set_settings и подпиской на settings://changed. */
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  /** настройки уже прочитаны с диска: до этого видны значения по умолчанию */
+  const [loaded, setLoaded] = useState(false);
   const latest = useRef(settings);
   const timer = useRef<number>(0);
   // поля, изменённые здесь и ещё не сохранённые: пришедшие извне изменения их не затирают,
@@ -21,7 +23,11 @@ export function useSettings() {
   useEffect(() => {
     let off = () => {};
     let dead = false;
-    api.getSettings().then((s) => !dead && apply(s));
+    api.getSettings().then((s) => {
+      if (dead) return;
+      apply(s);
+      setLoaded(true);
+    });
     listen("settings://changed", (s) => {
       apply(timer.current ? { ...s, ...pending.current } : s);
     }).then((u) => {
@@ -50,5 +56,5 @@ export function useSettings() {
     [apply],
   );
 
-  return { settings, update };
+  return { settings, update, loaded };
 }

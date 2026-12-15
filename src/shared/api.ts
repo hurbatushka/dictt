@@ -24,6 +24,18 @@ export type UpdateInfo = {
   message?: string;
 };
 
+export type RunningApp = { id: string; name: string };
+export type BuiltinMode = { id: string; name: string; prompt: string };
+export type Stats = {
+  words: number;
+  dictations: number;
+  speakingMs: number;
+  /** первая диктовка, YYYY-MM-DD */
+  since: string;
+  /** слов по дням, YYYY-MM-DD */
+  days: Record<string, number>;
+};
+
 export type AiTestResult = { ok: boolean; ms: number; sample?: string; message?: string };
 
 export type HistoryEntry = { id: number; at: number; text: string };
@@ -83,6 +95,10 @@ type Commands = {
   has_ai_key: { args: { provider: AiProvider }; ret: boolean };
   list_ai_models: { args: { provider: AiProvider; baseUrl?: string }; ret: string[] };
   test_ai: { args: undefined; ret: AiTestResult };
+  running_apps: { args: undefined; ret: RunningApp[] };
+  ai_builtin_modes: { args: undefined; ret: BuiltinMode[] };
+  get_stats: { args: undefined; ret: Stats };
+  pending_update: { args: undefined; ret: UpdateInfo | null };
   clear_ai_context: { args: undefined; ret: undefined };
   get_settings: { args: undefined; ret: Settings };
   speech_models: { args: undefined; ret: SpeechModel[] };
@@ -94,6 +110,8 @@ type Commands = {
   hotkey_from_code: { args: { code: number; mods?: number[] }; ret: Hotkey };
   permissions_status: { args: undefined; ret: Permissions };
   open_permission_settings: { args: { kind: PermissionKind }; ret: undefined };
+  request_accessibility: { args: undefined; ret: boolean };
+  restart_app: { args: undefined; ret: undefined };
   open_logs: { args: undefined; ret: undefined };
   start_dictation: { args: undefined; ret: undefined };
   stop_dictation: { args: undefined; ret: undefined };
@@ -334,6 +352,8 @@ const fallbacks: {
     inputMonitoring: true,
   }),
   open_permission_settings: async () => {},
+  request_accessibility: async () => true,
+  restart_app: async () => {},
   open_logs: async () => {},
   start_dictation: async () => {},
   stop_dictation: async () => {},
@@ -345,6 +365,52 @@ const fallbacks: {
   has_ai_key: async () => false,
   list_ai_models: async () => [],
   test_ai: async () => ({ ok: false, ms: 0, message: "Только в приложении" }),
+  running_apps: async () => [
+    { id: "com.apple.mail", name: "Почта" },
+    { id: "ru.keepcoder.Telegram", name: "Telegram" },
+    { id: "com.todesktop.230313mzl4w4u92", name: "Cursor" },
+    { id: "com.google.Chrome", name: "Google Chrome" },
+    { id: "com.apple.Notes", name: "Заметки" },
+  ],
+  ai_builtin_modes: async () => [
+    {
+      id: "clean",
+      name: "Почистить",
+      prompt:
+        "Расставь знаки препинания и заглавные буквы, убери слова-паразиты и повторы, исправь явные ошибки распознавания. Слова не меняй.",
+    },
+    {
+      id: "rewrite",
+      name: "Переписать",
+      prompt:
+        "Сделай понятный письменный текст, сохрани смысл. Можно перестроить фразы и разбить текст на абзацы или списки.",
+    },
+    {
+      id: "structure",
+      name: "Структурировать",
+      prompt:
+        "Человек надиктовал мысли подряд. Упорядочи их: вводная фраза с двоеточием, затем нумерованный список пунктов.",
+    },
+    {
+      id: "task",
+      name: "Задача агенту",
+      prompt:
+        "Человек надиктовал задачу для ИИ-агента как поток мыслей. Преврати это в чёткую постановку: цель, требования, «Готово, когда:».",
+    },
+  ],
+  get_stats: async () => {
+    const days: Record<string, number> = {};
+    for (let i = 0; i < 14; i++) {
+      const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+      days[d] = Math.round(120 + 300 * Math.abs(Math.sin(i)));
+    }
+    return { words: 18_420, dictations: 1_134, speakingMs: 8_400_000, since: "2026-12-10", days };
+  },
+  pending_update: async () => ({
+    status: "available",
+    version: "1.2.0",
+    notes: "Свои режимы ИИ, режим для каждой программы, статистика.",
+  }),
 };
 
 function invoke<K extends keyof Commands>(
@@ -389,12 +455,18 @@ export const api = {
   hotkeyFromCode: (code: number, mods?: number[]) => invoke("hotkey_from_code", { code, mods }),
   permissionsStatus: () => invoke("permissions_status"),
   openPermissionSettings: (kind: PermissionKind) => invoke("open_permission_settings", { kind }),
+  requestAccessibility: () => invoke("request_accessibility"),
+  restartApp: () => invoke("restart_app"),
   openLogs: () => invoke("open_logs"),
   startDictation: () => invoke("start_dictation"),
   stopDictation: () => invoke("stop_dictation"),
   cancelDictation: () => invoke("cancel_dictation"),
   getLastText: () => invoke("get_last_text"),
   checkUpdate: () => invoke("check_update"),
+  pendingUpdate: () => invoke("pending_update"),
+  runningApps: () => invoke("running_apps"),
+  aiBuiltinModes: () => invoke("ai_builtin_modes"),
+  getStats: () => invoke("get_stats"),
   installUpdate: () => invoke("install_update"),
   setAiKey: (provider: AiProvider, key: string) => invoke("set_ai_key", { provider, key }),
   hasAiKey: (provider: AiProvider) => invoke("has_ai_key", { provider }),

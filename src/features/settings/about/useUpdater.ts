@@ -24,6 +24,10 @@ export function useUpdater() {
         setInfo((prev) => ({ ...prev, ...e, status: "available" })),
       ),
     );
+    // проверка в фоне могла найти обновление ещё до того, как открылось окно
+    api.pendingUpdate().then((p) => {
+      if (!dead && p) setInfo((prev) => prev ?? p);
+    });
     keep(listen("update://progress", setProgress));
     keep(
       listen("update://error", (e) => {

@@ -105,6 +105,8 @@ pub struct Settings {
     /// Keep a history of text the user copies (not dictt's own paste).
     pub clipboard_history: bool,
     pub meetings: Meetings,
+    /// The first-run setup (permissions, a test dictation) is done or skipped.
+    pub onboarded: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -153,6 +155,7 @@ impl Default for Settings {
             history_enabled: true,
             clipboard_history: true,
             meetings: Meetings::default(),
+            onboarded: false,
         }
     }
 }
@@ -198,7 +201,13 @@ pub fn load(app: &AppHandle) -> (Settings, bool) {
     };
     match std::fs::read_to_string(&p) {
         Ok(text) => match serde_json::from_str::<Settings>(&text) {
-            Ok(s) => (s, true),
+            // people who used dictt before the first-run setup existed have set it up already
+            Ok(mut s) => {
+                if !text.contains("\"onboarded\"") {
+                    s.onboarded = true;
+                }
+                (s, true)
+            }
             Err(e) => {
                 log::warn!("settings.json is invalid, using defaults: {e}");
                 (Settings::default(), true)

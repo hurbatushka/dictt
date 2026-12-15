@@ -2,6 +2,7 @@ import { api } from "../../../shared/api";
 import { Button, Text } from "../../../shared/ds";
 import { RowGroup } from "../RowGroup";
 import { Section, type SectionProps } from "../Section";
+import { StatsBlock } from "./StatsBlock";
 import { UpdatesBlock } from "./UpdatesBlock";
 import type { Updater } from "./useUpdater";
 import "./about.css";
@@ -13,6 +14,7 @@ export function AboutSection({ updater, ...props }: SectionProps & { updater: Up
         Локальная диктовка. Распознавание: tinyasr, работает на этом компьютере. Лицензия модели и
         библиотеки: GPL-3.0.
       </Text>
+      <StatsBlock />
       <UpdatesBlock {...props} updater={updater} />
       <RowGroup
         rows={[
