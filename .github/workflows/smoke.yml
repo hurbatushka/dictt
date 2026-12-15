@@ -9,6 +9,10 @@ on:
       from:
         description: Install this release first and run it, to test the update path (e.g. v1.1.0)
         required: false
+      history:
+        description: Number of history entries to put in place first (a user with a long history)
+        required: false
+        default: "0"
 jobs:
   smoke:
     runs-on: windows-latest
@@ -19,7 +23,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
           FROM: ${{ inputs.from }}
+          HISTORY: ${{ inputs.history }}
         run: |
+          $n = [int]$env:HISTORY
+          if ($n -gt 0) {
+            $dir = "$env:APPDATA\by.ivan.dictt"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+            $items = for ($i = 0; $i -lt $n; $i++) { @{ id = $now - $i; at = $now - $i * 60000; text = "Фраза номер $i, достаточно длинная, чтобы файл был похож на настоящий. " * 3 } }
+            $items | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$dir\history.json"
+            $items | ConvertTo-Json -Compress | Set-Content -Encoding utf8 "$dir\clipboard.json"
+            Write-Host "history: $n entries, $((Get-Item "$dir\history.json").Length) bytes"
+          }
           if ($env:FROM) {
             gh release download $env:FROM -R $env:GITHUB_REPOSITORY -p "*_x64-setup.exe" -D old
             Start-Process (Get-ChildItem old\*_x64-setup.exe | Select-Object -First 1).FullName -ArgumentList "/S" -Wait
