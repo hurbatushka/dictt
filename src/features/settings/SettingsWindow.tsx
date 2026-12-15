@@ -29,6 +29,9 @@ import { MeetingsSection } from "./meetings/MeetingsSection";
 import { useMeeting } from "./meetings/useMeeting";
 import { MicrophoneIcon, MicrophoneSection } from "./microphone/MicrophoneSection";
 import type { SectionProps } from "./Section";
+import { SubtitlesIcon } from "./subtitles/SubtitlesIcon";
+import { SubtitlesSection } from "./subtitles/SubtitlesSection";
+import { useSubtitles } from "./subtitles/useSubtitles";
 import { useDictationError } from "./useDictationError";
 import "./settings.css";
 
@@ -39,6 +42,7 @@ type Id =
   | "indicator"
   | "microphone"
   | "meetings"
+  | "subtitles"
   | "ai"
   | "history"
   | "dictionary"
@@ -51,6 +55,7 @@ export function SettingsWindow() {
   const history = useHistory("dictated");
   const copied = useHistory("copied");
   const meeting = useMeeting();
+  const subtitles = useSubtitles();
   useApplyTheme();
   const [active, setActive] = useState<Id>("general");
   // из меню dictt: первая запись встречи и ошибки записи открывают раздел «Встречи»
@@ -59,6 +64,10 @@ export function SettingsWindow() {
     const offs: (() => void)[] = [];
     for (const name of ["meeting://consent", "meeting://error"] as const)
       listen(name, () => setActive("meetings")).then((u) => (dead ? u() : offs.push(u)));
+    // субтитры не включились по горячей клавише: показать почему
+    listen("subtitles://error", () => setActive("subtitles")).then((u) =>
+      dead ? u() : offs.push(u),
+    );
     return () => {
       dead = true;
       for (const u of offs) u();
@@ -109,6 +118,14 @@ export function SettingsWindow() {
               meeting.files.length || undefined
             ),
           )}
+          {item(
+            "subtitles",
+            "Субтитры",
+            <SubtitlesIcon />,
+            subtitles.status.running ? (
+              <span className="dot-new" role="img" aria-label="Включены" />
+            ) : undefined,
+          )}
         </SideGroup>
         <SideGroup title="Текст">
           {item(
@@ -152,6 +169,7 @@ export function SettingsWindow() {
         {active === "indicator" && <IndicatorSection {...props} />}
         {active === "microphone" && <MicrophoneSection {...props} />}
         {active === "meetings" && <MeetingsSection {...props} meeting={meeting} />}
+        {active === "subtitles" && <SubtitlesSection {...props} subtitles={subtitles} />}
         {active === "ai" && <AiSection {...props} />}
         {active === "history" && <HistorySection {...props} history={history} copied={copied} />}
         {active === "dictionary" && <DictionarySection {...props} />}

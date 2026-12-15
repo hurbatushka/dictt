@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { HudWindow } from "../features/hud/HudWindow";
 import { SettingsWindow } from "../features/settings/SettingsWindow";
+import { SubtitlesWindow } from "../features/subtitles/SubtitlesWindow";
 import { Root } from "../shared/ds";
 
-const route = () => (location.hash.startsWith("#/hud") ? "hud" : "settings");
+const route = () =>
+  location.hash.startsWith("#/hud")
+    ? "hud"
+    : location.hash.startsWith("#/subtitles")
+      ? "subtitles"
+      : "settings";
 
 export function App() {
   const [current, setCurrent] = useState(route);
@@ -17,6 +23,14 @@ export function App() {
   }, [current]);
 
   return (
-    <Root style={{ height: "100%" }}>{current === "hud" ? <HudWindow /> : <SettingsWindow />}</Root>
+    <Root style={{ height: "100%" }}>
+      {current === "hud" ? (
+        <HudWindow />
+      ) : current === "subtitles" ? (
+        <SubtitlesWindow />
+      ) : (
+        <SettingsWindow />
+      )}
+    </Root>
   );
 }

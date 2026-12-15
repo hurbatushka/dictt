@@ -105,6 +105,7 @@ pub struct Settings {
     /// Keep a history of text the user copies (not dictt's own paste).
     pub clipboard_history: bool,
     pub meetings: Meetings,
+    pub subtitles: crate::subtitles::SubtitleSettings,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -153,6 +154,7 @@ impl Default for Settings {
             history_enabled: true,
             clipboard_history: true,
             meetings: Meetings::default(),
+            subtitles: Default::default(),
         }
     }
 }

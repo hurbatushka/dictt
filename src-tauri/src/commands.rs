@@ -38,6 +38,7 @@ pub fn apply(app: &AppHandle, s: &Settings) {
     }
     tray::set_status(app, None);
     tray::set_ai_checked(s.ai.enabled);
+    crate::subtitles::apply(app, &s.subtitles);
 }
 
 /// Saves, stores, applies and broadcasts new settings (shared by the UI command and the tray).

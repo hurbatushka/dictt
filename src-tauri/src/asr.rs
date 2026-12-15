@@ -381,6 +381,18 @@ impl AsrSession {
     }
 }
 
+/// The active model and its languages that match `lang`, for a recognizer run elsewhere (subtitles).
+pub fn active_for(lang: &str) -> Option<(Arc<Models>, Vec<String>)> {
+    let models = ACTIVE.read().ok()?.as_ref()?.models.clone();
+    let langs: Vec<String> = models
+        .langs()
+        .iter()
+        .filter(|l| is_lang(l, lang))
+        .map(|s| s.to_string())
+        .collect();
+    (!langs.is_empty()).then_some((models, langs))
+}
+
 /// A long recognition for a meeting: every finished sentence is reported with its time.
 pub struct Segment {
     /// seconds from the start of this stream

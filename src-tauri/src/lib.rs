@@ -15,6 +15,7 @@ mod logging;
 mod meeting;
 mod permissions;
 mod settings;
+mod subtitles;
 mod system_audio;
 mod tray;
 mod updater;
@@ -37,6 +38,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(subtitles::plugin())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--autostart"]),
@@ -78,6 +80,11 @@ pub fn run() {
             commands::list_meetings,
             commands::meetings_folder,
             commands::open_meeting,
+            subtitles::subtitles_status,
+            subtitles::set_subtitles,
+            subtitles::download_subtitles_model,
+            subtitles::remove_subtitles_model,
+            subtitles::preview_subtitles,
         ])
         .on_window_event(|window, event| {
             if window.label() == "settings"
@@ -117,6 +124,7 @@ pub fn run() {
                     Action::Cancel => dictation.cancel(),
                 }
             });
+            subtitles::apply(&handle, &s.subtitles);
             updater::spawn_background(&handle);
             clipboard::watch(&handle);
             if !existed {
@@ -138,6 +146,7 @@ pub fn run() {
         RunEvent::Reopen { .. } => tray::show_settings(app),
         // quitting mid-meeting still leaves a finished file (the summary is skipped)
         RunEvent::Exit => {
+            subtitles::stop(app);
             let _ = meeting::stop(app);
         }
         _ => {
