@@ -6,6 +6,7 @@ use crate::settings;
 use crate::system_audio::SystemAudio;
 use chrono::{DateTime, Datelike, Local, Timelike};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,6 +45,10 @@ struct Doc {
     summary: Option<String>,
     note: Option<String>,
     them: bool,
+    /// The owner's name, when the AI heard the others call them by it.
+    me: Option<String>,
+    /// Names the AI matched to «Собеседники» turns, by turn index.
+    names: HashMap<usize, String>,
 }
 
 struct Running {
@@ -155,6 +160,8 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         summary: None,
         note: None,
         them: false,
+        me: None,
+        names: HashMap::new(),
     }));
     let started = Instant::now();
 
@@ -238,15 +245,15 @@ pub fn stop(app: &AppHandle) -> Result<Option<String>, String> {
         a.finish();
     }
     let duration = r.started.elapsed().as_secs_f32();
-    let (path, transcript) = {
+    let (path, numbered, when) = {
         let mut d = r.doc.lock().unwrap_or_else(|e| e.into_inner());
         d.duration = Some(duration);
         write(&d);
-        (d.path.clone(), plain(&d))
+        (d.path.clone(), numbered(&d), spoken_date(&d.started))
     };
     log::info!("meeting stopped after {duration:.0} s");
     let s = settings::current(app);
-    let wants_summary = s.meetings.summary && !transcript.trim().is_empty() && ai_ready(&s.ai);
+    let wants_summary = s.meetings.summary && !numbered.is_empty() && ai_ready(&s.ai);
     if wants_summary {
         *SUMMARIZING.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(path.to_string_lossy().into());
@@ -254,12 +261,18 @@ pub fn stop(app: &AppHandle) -> Result<Option<String>, String> {
         let app = app.clone();
         let doc = r.doc.clone();
         std::thread::spawn(move || {
-            let result = crate::ai::summarize_meeting(&s.ai, &transcript);
+            let input = crate::ai::MeetingInput {
+                turns: &numbered,
+                when: &when,
+                dictionary: &s.dictionary,
+            };
+            let result = crate::ai::summarize_meeting(&s.ai, &input);
             let mut d = doc.lock().unwrap_or_else(|e| e.into_inner());
             match result {
-                Ok((title, summary)) => {
-                    d.summary = Some(summary);
-                    if let Some(t) = title {
+                Ok(notes) => {
+                    d.summary = Some(notes.summary.clone());
+                    name_speakers(&mut d, &notes);
+                    if let Some(t) = notes.title {
                         let named = unique(
                             d.path.parent().unwrap_or(Path::new(".")),
                             &file_name(&d.started, Some(&t)),
@@ -440,12 +453,95 @@ fn turns(d: &Doc) -> Vec<Line> {
     out
 }
 
-fn plain(d: &Doc) -> String {
+/// Turns for the AI, numbered from 1 so it can say whose they are.
+fn numbered(d: &Doc) -> Vec<String> {
     turns(d)
         .iter()
-        .map(|l| format!("[{}] {}: {}", clock(l.start), l.who.label(), l.text))
+        .enumerate()
+        .map(|(i, l)| format!("{}. [{}] {}: {}", i + 1, clock(l.start), l.who.label(), l.text))
+        .collect()
+}
+
+const WEEKDAYS: [&str; 7] = [
+    "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье",
+];
+
+/// «понедельник, 15 декабря 2026, 14:05»
+fn spoken_date(at: &DateTime<Local>) -> String {
+    format!(
+        "{}, {} {} {}, {:02}:{:02}",
+        WEEKDAYS[at.weekday().num_days_from_monday() as usize],
+        at.day(),
+        MONTHS[at.month0() as usize],
+        at.year(),
+        at.hour(),
+        at.minute()
+    )
+}
+
+/// Whether a name (in any case form: Анна, Анну, Анне) is heard in the meeting.
+fn heard(name: &str, text: &str) -> bool {
+    let first = name.split_whitespace().next().unwrap_or("");
+    let n: Vec<char> = first.to_lowercase().replace('ё', "е").chars().collect();
+    if n.len() < 2 {
+        return false;
+    }
+    let stem: String = n[..n.len().saturating_sub(2).max(3).min(n.len())].iter().collect();
+    text.contains(&stem)
+}
+
+/// Puts the AI's names on the turns, only names that were actually said and only on the
+/// others' turns: the model is not trusted to invent people.
+fn name_speakers(d: &mut Doc, notes: &crate::ai::MeetingNotes) {
+    let t = turns(d);
+    let text = t
+        .iter()
+        .map(|l| l.text.to_lowercase().replace('ё', "е"))
         .collect::<Vec<_>>()
-        .join("\n")
+        .join(" ");
+    d.me = notes.me.clone().filter(|n| heard(n, &text));
+    d.names.clear();
+    for (name, nums) in &notes.speakers {
+        if !heard(name, &text) {
+            continue;
+        }
+        for &n in nums {
+            if let Some(l) = n.checked_sub(1).and_then(|i| t.get(i).map(|l| (i, l)))
+                && l.1.who == Who::Them
+            {
+                d.names.insert(l.0, name.clone());
+            }
+        }
+    }
+}
+
+/// Who said a turn: a recognized name, or «Я» / «Собеседники».
+fn speaker<'a>(d: &'a Doc, i: usize, l: &Line) -> &'a str {
+    match l.who {
+        Who::Me => d.me.as_deref().unwrap_or("Я"),
+        Who::Them => d.names.get(&i).map_or("Собеседники", String::as_str),
+    }
+}
+
+fn participants(d: &Doc) -> String {
+    let mut all: Vec<String> = vec![d.me.clone().unwrap_or_else(|| "Я".into())];
+    let t = turns(d);
+    let mut unnamed = false;
+    for (i, l) in t.iter().enumerate() {
+        if l.who != Who::Them {
+            continue;
+        }
+        match d.names.get(&i) {
+            Some(n) if !all.contains(n) => all.push(n.clone()),
+            Some(_) => {}
+            None => unnamed = true,
+        }
+    }
+    if d.them && (unnamed || all.len() == 1) {
+        all.push("Собеседники".into());
+    }
+    let clean: Vec<String> = all.iter().map(|n| n.replace([',', '[', ']', '"'], "")).collect();
+    format!("[{}]", clean.join(", "))
 }
 
 fn render(d: &Doc) -> String {
@@ -457,11 +553,7 @@ fn render(d: &Doc) -> String {
         d.started.minute()
     );
     let title = d.title.clone().unwrap_or_else(|| format!("Встреча {when}"));
-    let participants = if d.them {
-        "[Я, Собеседники]"
-    } else {
-        "[Я]"
-    };
+    let participants = participants(d);
     let mut out = format!(
         "---\ntitle: \"{}\"\ndate: {}\n",
         title.replace('"', "'"),
@@ -487,8 +579,8 @@ fn render(d: &Doc) -> String {
         out += "\n\n";
     }
     out += "## Расшифровка\n\n";
-    for l in turns(d) {
-        out += &format!("**[{}] {}:** {}\n\n", clock(l.start), l.who.label(), l.text);
+    for (i, l) in turns(d).iter().enumerate() {
+        out += &format!("**[{}] {}:** {}\n\n", clock(l.start), speaker(d, i, l), l.text);
     }
     out
 }
@@ -617,6 +709,8 @@ mod tests {
             summary: None,
             note: None,
             them: true,
+            me: None,
+            names: HashMap::new(),
         }
     }
 
@@ -654,6 +748,44 @@ mod tests {
         assert!(md.contains("**[00:00:01] Я:** Первое. Второе."));
         assert!(md.contains("**[00:00:20] Собеседники:** Ответ."));
         assert_eq!(front(&md, "source").as_deref(), Some("dictt"));
+    }
+
+    #[test]
+    fn speakers_get_names_heard_in_the_meeting() {
+        let mut d = doc(vec![
+            line(Who::Me, 1.0, 3.0, "Анна, покажешь макеты?"),
+            line(Who::Them, 10.0, 12.0, "Да, Иван, сейчас покажу."),
+            line(Who::Me, 20.0, 21.0, "Спасибо. Пётр, а что с бюджетом?"),
+            line(Who::Them, 30.0, 32.0, "Бюджет согласовали."),
+            line(Who::Them, 40.0, 41.0, "Ещё вопрос от меня."),
+        ]);
+        let notes = crate::ai::MeetingNotes {
+            me: Some("Иван".into()),
+            // turn 1 is the owner's, «Ольга» is never said: both are ignored
+            speakers: vec![
+                ("Анна".into(), vec![1, 2]),
+                ("Пётр".into(), vec![4]),
+                ("Ольга".into(), vec![5]),
+            ],
+            ..Default::default()
+        };
+        name_speakers(&mut d, &notes);
+        let md = render(&d);
+        assert!(md.contains("**[00:00:01] Иван:** Анна, покажешь макеты?"), "{md}");
+        assert!(md.contains("**[00:00:10] Анна:** Да, Иван"));
+        assert!(md.contains("**[00:00:30] Пётр:** Бюджет"));
+        assert!(md.contains("**[00:00:40] Собеседники:** Ещё вопрос"));
+        assert!(md.contains("participants: [Иван, Анна, Пётр, Собеседники]\n"));
+    }
+
+    #[test]
+    fn turns_are_numbered_for_the_ai() {
+        let d = doc(vec![line(Who::Me, 1.0, 2.0, "Привет."), line(Who::Them, 5.0, 6.0, "Здравствуйте.")]);
+        assert_eq!(
+            numbered(&d),
+            vec!["1. [00:00:01] Я: Привет.", "2. [00:00:05] Собеседники: Здравствуйте."]
+        );
+        assert!(render(&d).contains("participants: [Я, Собеседники]\n"));
     }
 
     #[test]

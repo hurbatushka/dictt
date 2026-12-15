@@ -578,71 +578,224 @@ fn process_with(s: &Settings, text: &str, keep: bool) -> Result<String, String> 
     Ok(out)
 }
 
-const MEETING_PROMPT: &str = "Ты разбираешь расшифровку встречи или созвона. Расшифровка сделана \
-автоматически: в ней бывают ошибки распознавания, «Я» — владелец записи, «Собеседники» — все остальные \
-участники вместе. Пиши на языке встречи, кратко и по делу, ничего не выдумывай.
+// ---- meetings ----
 
-Ответ строго в таком виде (Markdown, без вступления и без кода):
+const MEETING_RULES: &str = "Ты разбираешь расшифровку встречи или созвона. Расшифровка сделана \
+автоматически, в ней бывают ошибки распознавания: очевидные ошибки в именах, терминах и названиях \
+исправляй по смыслу и по словарю. Реплики пронумерованы. «Я» — владелец записи (его микрофон), \
+«Собеседники» — все остальные (звук компьютера), это могут быть разные люди. Пиши на языке встречи, \
+кратко и по делу. Ничего не выдумывай: только то, что прозвучало.";
+
+const SPEAKERS_RULES: &str = "В разделе «Говорящие» определи, кто есть кто. Подсказки: обращения \
+(«Анна, что скажешь?» — следующая реплика Собеседников, скорее всего, Анны), представления («это Пётр, \
+я из бухгалтерии»), ответы на вопрос по имени, кто кого благодарит. Пиши только уверенные выводы, имя \
+должно звучать в разговоре. Строки строго в таком виде:
+Я — <имя владельца записи, если к нему обращаются по имени>
+<Имя> — <номера реплик Собеседников через запятую, подряд идущие — через дефис: 4, 7-9>
+Если никого узнать нельзя, напиши в разделе «—».";
+
+const MEETING_FORMAT: &str = "Ответ строго в таком виде (Markdown, без вступления и без блоков кода):
 Название: <3–6 слов о сути встречи>
 
 ## Кратко
 <3–6 предложений: о чём говорили и к чему пришли>
 
 ## Участники
-<кто участвовал; имена, только если они явно звучат в разговоре>
+- <имя или «Я»> — <роль или чем занимается, если это понятно из разговора>
+
+## Ход встречи
+- [чч:мм:сс] <тема или поворот разговора; 3–8 пунктов, время — из реплики, где тема началась>
 
 ## Решения
 - <решение>
 
 ## Задачи
-- [ ] <задача> — <кто, если ясно> <срок, если назван>
+- [ ] <задача> — <кто, по имени> — <срок>
 
 ## Открытые вопросы
 - <вопрос>
 
-Если для раздела нечего написать, оставь в нём «—».";
+## Говорящие
+<см. ниже>
 
-/// Longest transcript sent to the model: local models have small context windows.
+Сроки вроде «завтра» или «до пятницы» пиши датой, считая от даты встречи. Раздел, для которого \
+нечего написать, не выводи совсем; «Кратко» и «Говорящие» — всегда.";
+
+const MEETING_PART_FORMAT: &str = "Это одна часть длинной встречи. Выпиши сжатые заметки без \
+вступления: темы с временем [чч:мм:сс], решения, задачи (кто, срок), открытые вопросы, важные \
+цифры и имена, кто чем занимается. Последним разделом — «## Говорящие».";
+
+/// Longest transcript sent in one request: local models have small context windows.
 const MEETING_MAX_CHARS: usize = 60_000;
+/// A longer meeting is read in parts of about this size, then summarized from the notes.
+const MEETING_PART_CHARS: usize = 40_000;
 
-/// A summary of a meeting transcript, and the title the model suggests.
-pub fn summarize_meeting(
-    ai: &AiSettings,
-    transcript: &str,
-) -> Result<(Option<String>, String), String> {
-    let text: String = if transcript.chars().count() > MEETING_MAX_CHARS {
-        // the start sets the topic and the end has the conclusions: keep both
-        let chars: Vec<char> = transcript.chars().collect();
-        let half = MEETING_MAX_CHARS / 2;
-        format!(
-            "{}\n\n[… середина встречи пропущена …]\n\n{}",
-            chars[..half].iter().collect::<String>(),
-            chars[chars.len() - half..].iter().collect::<String>()
-        )
-    } else {
-        transcript.to_string()
-    };
-    let out = chat_with(ai, MEETING_PROMPT, &text, 4096, Duration::from_secs(240))?;
-    let out = out.trim();
-    if out.is_empty() {
+/// What the model gets about a meeting.
+pub struct MeetingInput<'a> {
+    /// Numbered turns, «12. [00:01:20] Собеседники: …».
+    pub turns: &'a [String],
+    /// When it took place, for turning «до пятницы» into a date.
+    pub when: &'a str,
+    pub dictionary: &'a [DictEntry],
+}
+
+/// The model's reading of a meeting.
+#[derive(Debug, Default, PartialEq)]
+pub struct MeetingNotes {
+    pub title: Option<String>,
+    /// Markdown sections, «## Кратко» first; the speakers section is taken out.
+    pub summary: String,
+    /// The owner's name, if the others call them by it.
+    pub me: Option<String>,
+    /// A name and the numbers of the «Собеседники» turns that are theirs.
+    pub speakers: Vec<(String, Vec<usize>)>,
+}
+
+fn meeting_system(format: &str, input: &MeetingInput) -> String {
+    let mut s = format!(
+        "{MEETING_RULES}\n\nДата встречи: {}.\n\n{format}\n\n{SPEAKERS_RULES}",
+        input.when
+    );
+    let words = glossary(input.dictionary);
+    if !words.is_empty() {
+        s += &format!("\n\nСловарь владельца (как слышится → как пишется):\n{words}");
+    }
+    s
+}
+
+/// Turns grouped into parts of at most `size` characters, whole turns only.
+fn parts(turns: &[String], size: usize) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut cur = String::new();
+    for t in turns {
+        if !cur.is_empty() && cur.chars().count() + t.chars().count() > size {
+            out.push(std::mem::take(&mut cur));
+        }
+        cur += t;
+        cur.push('\n');
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Summary, title and speaker names for a meeting. A long one is read part by part first.
+pub fn summarize_meeting(ai: &AiSettings, input: &MeetingInput) -> Result<MeetingNotes, String> {
+    let wait = Duration::from_secs(240);
+    let total: usize = input.turns.iter().map(|t| t.chars().count() + 1).sum();
+    if total <= MEETING_MAX_CHARS {
+        let system = meeting_system(MEETING_FORMAT, input);
+        let out = chat_with(ai, &system, &input.turns.join("\n"), 4096, wait)?;
+        let notes = parse_meeting(&out);
+        return if notes.summary.is_empty() { Err("Пустой ответ".into()) } else { Ok(notes) };
+    }
+    let chunks = parts(input.turns, MEETING_PART_CHARS);
+    let part_system = meeting_system(MEETING_PART_FORMAT, input);
+    let mut speakers: Vec<(String, Vec<usize>)> = vec![];
+    let mut me = None;
+    let mut notes = String::new();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let out = chat_with(ai, &part_system, chunk, 2048, wait)?;
+        let part = parse_meeting(&out);
+        for (name, nums) in part.speakers {
+            match speakers.iter_mut().find(|(n, _)| n.to_lowercase() == name.to_lowercase()) {
+                Some((_, all)) => all.extend(nums),
+                None => speakers.push((name, nums)),
+            }
+        }
+        me = me.or(part.me);
+        notes += &format!("### Часть {} из {}\n{}\n\n", i + 1, chunks.len(), part.summary);
+    }
+    let system = meeting_system(MEETING_FORMAT, input).replace(
+        "Реплики пронумерованы.",
+        "Вместо расшифровки — заметки по частям встречи, по порядку.",
+    );
+    let out = chat_with(ai, &system, &notes, 4096, wait)?;
+    let mut done = parse_meeting(&out);
+    if done.summary.is_empty() {
         return Err("Пустой ответ".into());
     }
-    let (title, body) = match out.split_once('\n') {
-        Some((first, rest)) if first.trim_start().starts_with("Название:") => (
-            Some(
-                first
-                    .trim_start()
-                    .trim_start_matches("Название:")
-                    .trim()
-                    .trim_matches(['"', '«', '»'])
-                    .to_string(),
-            )
-            .filter(|t| !t.is_empty()),
-            rest.trim().to_string(),
-        ),
-        _ => (None, out.to_string()),
-    };
-    Ok((title, body))
+    // the final pass saw no turn numbers: names come from the parts
+    done.speakers = speakers;
+    done.me = done.me.or(me);
+    Ok(done)
+}
+
+/// «4, 7-9» → [4, 7, 8, 9].
+fn turn_numbers(s: &str) -> Vec<usize> {
+    let mut out = vec![];
+    for tok in s.split([',', ';', ' ']).map(str::trim).filter(|t| !t.is_empty()) {
+        let tok = tok.trim_start_matches('#');
+        let range = tok.split_once(['-', '–', '—']);
+        match range {
+            Some((a, b)) => {
+                if let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>())
+                    && a <= b
+                    && b - a < 2000
+                {
+                    out.extend(a..=b);
+                }
+            }
+            None => {
+                if let Ok(n) = tok.parse() {
+                    out.push(n);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn a_name(s: &str) -> Option<String> {
+    let n = s.trim().trim_matches(['*', '«', '»', '"', '.']).trim();
+    let bad = n.is_empty()
+        || n.chars().count() > 40
+        || n == "—"
+        || n == "-"
+        || n.to_lowercase().starts_with("собеседник")
+        || n.to_lowercase() == "я";
+    (!bad).then(|| n.to_string())
+}
+
+/// Reads the model's answer: the title line, the speakers section, the rest as the summary.
+pub fn parse_meeting(out: &str) -> MeetingNotes {
+    let out = out.trim().trim_start_matches("```markdown").trim_start_matches("```").trim_end_matches("```");
+    let mut notes = MeetingNotes::default();
+    let mut body: Vec<&str> = vec![];
+    let mut in_speakers = false;
+    for line in out.lines() {
+        let t = line.trim();
+        if notes.title.is_none() && body.is_empty() && t.starts_with("Название:") {
+            notes.title = Some(t.trim_start_matches("Название:").trim().trim_matches(['"', '«', '»']).to_string())
+                .filter(|x| !x.is_empty());
+            continue;
+        }
+        if t.starts_with("## ") || t.starts_with("### ") {
+            in_speakers = t.trim_start_matches('#').trim().to_lowercase().starts_with("говорящ");
+            if in_speakers {
+                continue;
+            }
+        }
+        if !in_speakers {
+            body.push(line);
+            continue;
+        }
+        let t = t.trim_start_matches(['-', '*', '•']).trim();
+        let Some((who, rest)) = t.split_once(" — ").or_else(|| t.split_once(" - ")).or_else(|| t.split_once(':')) else {
+            continue;
+        };
+        if who.trim().to_lowercase() == "я" {
+            notes.me = a_name(rest);
+        } else if let Some(name) = a_name(who) {
+            let nums = turn_numbers(rest);
+            if !nums.is_empty() {
+                notes.speakers.push((name, nums));
+            }
+        }
+    }
+    notes.summary = body.join("\n").trim().to_string();
+    notes
 }
 
 #[derive(Serialize)]
@@ -672,5 +825,51 @@ pub fn test(s: &Settings) -> TestResult {
             sample: None,
             message: Some(m),
         },
+    }
+}
+
+#[cfg(test)]
+mod meeting_tests {
+    use super::*;
+
+    #[test]
+    fn reads_title_summary_and_speakers() {
+        let out = "Название: «Макеты и бюджет»
+
+## Кратко
+Обсудили макеты.
+
+## Задачи
+- [ ] Прислать макеты — Анна — 19 декабря 2026
+
+## Говорящие
+Я — Иван
+- Анна — 2, 6-8
+Пётр: 4
+Собеседники — 5
+Ольга — —
+";
+        let n = parse_meeting(out);
+        assert_eq!(n.title.as_deref(), Some("Макеты и бюджет"));
+        assert!(n.summary.starts_with("## Кратко\nОбсудили макеты."));
+        assert!(n.summary.ends_with("19 декабря 2026"), "{}", n.summary);
+        assert_eq!(n.me.as_deref(), Some("Иван"));
+        assert_eq!(n.speakers, vec![("Анна".into(), vec![2, 6, 7, 8]), ("Пётр".into(), vec![4])]);
+    }
+
+    #[test]
+    fn nobody_recognized() {
+        let n = parse_meeting("## Кратко\nКоротко.\n\n## Говорящие\n—\n");
+        assert_eq!(n.summary, "## Кратко\nКоротко.");
+        assert_eq!(n.me, None);
+        assert!(n.speakers.is_empty());
+    }
+
+    #[test]
+    fn long_meetings_split_on_whole_turns() {
+        let turns: Vec<String> = (0..10).map(|i| format!("{i}. {}", "а".repeat(20))).collect();
+        let p = parts(&turns, 50);
+        assert_eq!(p.len(), 5);
+        assert!(p.iter().all(|c| c.lines().count() == 2));
     }
 }
