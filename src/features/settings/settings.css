@@ -1,8 +1,13 @@
 .settings {
   display: flex;
   height: 100%;
-  padding: var(--art-space-3);
-  gap: var(--art-space-3);
+}
+/* сайдбар прижат к краям окна: без отступов сверху, снизу и слева */
+.settings > .art-sidebar {
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  border-right: 1px solid var(--art-border-subtle, var(--art-border));
 }
 .settings__main {
   flex: 1;

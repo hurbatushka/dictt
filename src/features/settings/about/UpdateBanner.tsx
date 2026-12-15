@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button, IconButton, IconInfo, Notice } from "../../../shared/ds";
+import { Presence } from "../../../shared/motion";
 import type { Updater } from "./useUpdater";
 
 const DISMISSED_KEY = "dictt.update.dismissed";
@@ -14,13 +15,13 @@ export function UpdateBanner({
 }) {
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISSED_KEY));
   const v = u.info?.status === "available" ? u.info.version : undefined;
-  if (!v || dismissed === v) return null;
   const later = () => {
+    if (!v) return;
     localStorage.setItem(DISMISSED_KEY, v);
     setDismissed(v);
   };
   return (
-    <div className="upd-banner">
+    <Presence show={!!v && dismissed !== v} className="upd-banner">
       <Notice
         icon={<IconInfo />}
         title={`Вышел dictt ${v}`}
@@ -43,6 +44,6 @@ export function UpdateBanner({
           </div>
         }
       />
-    </div>
+    </Presence>
   );
 }

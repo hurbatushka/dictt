@@ -1,5 +1,6 @@
 import type { HistoryEntry } from "../../../shared/api";
 import { IconButton, IconCopy, IconTrash, MonoLabel, Text, useListTrack } from "../../../shared/ds";
+import { collapseOut } from "../../../shared/motion";
 import { formatTime } from "./days";
 
 type Props = {
@@ -59,7 +60,12 @@ export function DayCard({ label, items, copiedId, onCopy, onRemove }: Props) {
                 size="sm"
                 onClick={(ev) => {
                   ev.stopPropagation();
-                  onRemove(e.id);
+                  // последняя запись дня: уходит вся карточка дня вместе с датой
+                  const el =
+                    items.length === 1
+                      ? ev.currentTarget.closest(".hist__day")
+                      : ev.currentTarget.closest("[data-row]");
+                  collapseOut(el, () => onRemove(e.id));
                 }}
               />
             </span>

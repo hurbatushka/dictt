@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { IconSearch, Input, Switch, Tabs, Text } from "../../../shared/ds";
+import { collapseAll } from "../../../shared/motion";
 import { RowGroup } from "../RowGroup";
 import { Section, type SectionProps } from "../Section";
 import { ClearFooter } from "./ClearFooter";
@@ -100,7 +101,10 @@ export function HistorySection({
           onRemove={remove}
         />
       ))}
-      <ClearFooter count={items.length} onClear={clear} />
+      <ClearFooter
+        count={items.length}
+        onClear={() => collapseAll(document.querySelectorAll(".hist__day"), clear)}
+      />
     </Section>
   );
 }

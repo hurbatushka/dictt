@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Chip, Input, Text, useListTrack } from "../../../shared/ds";
 
 export type PickOpt = { value: string; label: string };
@@ -34,6 +42,7 @@ export function Picker({
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const [kbd, setKbd] = useState(false);
+  const [closing, setClosing] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const track = useListTrack("[data-opt]");
 
@@ -42,30 +51,42 @@ export function Picker({
     return t ? options.filter((o) => o.label.toLowerCase().includes(t)) : options;
   }, [options, q]);
 
+  // закрытие с коротким затуханием, а не мгновенно
+  const close = useCallback(() => {
+    setClosing(true);
+    window.setTimeout(() => {
+      setOpen(false);
+      setClosing(false);
+    }, 140);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
+      if (!box.current?.contains(e.target as Node)) close();
     };
     document.addEventListener("mousedown", down);
     return () => document.removeEventListener("mousedown", down);
-  }, [open]);
+  }, [open, close]);
 
   const toggle = () => {
     setQ("");
     setIdx(0);
-    if (!open) onOpen?.();
-    setOpen((o) => !o);
+    if (open) close();
+    else {
+      onOpen?.();
+      setOpen(true);
+    }
   };
   const pick = (v: string) => {
     onPick(v);
-    setOpen(false);
+    close();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      setOpen(false);
+      close();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       setKbd(true);
@@ -92,7 +113,7 @@ export function Picker({
         {label}
       </Chip>
       {open && (
-        <div className="ai__pop ai__pop--narrow">
+        <div className="ai__pop ai__pop--narrow" data-closing={closing}>
           {search && (
             <Input
               size="sm"

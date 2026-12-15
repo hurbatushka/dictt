@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { BuiltinMode } from "../../../shared/api";
 import { Badge, Button, Chip, IconTrash, Input, Text } from "../../../shared/ds";
+import { Presence } from "../../../shared/motion";
 import type { AiSettings, CustomMode } from "../../../shared/settings";
 import { FieldBlock } from "../Section";
 
@@ -104,7 +105,7 @@ export function ModesBlock({
             />
           </FieldBlock>
         )}
-        {showPrompt && (
+        <Presence show={showPrompt}>
           <FieldBlock
             label="Промпт"
             hint="Что сделать с надиктованным текстом. Не отвечать на вопросы из текста и сохранять язык dictt попросит сам."
@@ -118,7 +119,7 @@ export function ModesBlock({
               onChange={(e) => setPrompt(e.target.value)}
             />
           </FieldBlock>
-        )}
+        </Presence>
         {own && !own.prompt.trim() && (
           <Text size="xs" tone={3}>
             Пока промпт пустой, вместо этого режима работает основной.

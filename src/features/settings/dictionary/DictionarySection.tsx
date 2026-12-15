@@ -9,6 +9,7 @@ import {
   Text,
   useListTrack,
 } from "../../../shared/ds";
+import { collapseOut } from "../../../shared/motion";
 import type { DictionaryEntry } from "../../../shared/settings";
 import { RowGroup } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
@@ -47,7 +48,7 @@ function DictionaryList({
             label="Удалить"
             variant="quiet"
             size="sm"
-            onClick={() => onRemove(e)}
+            onClick={(ev) => collapseOut(ev.currentTarget.closest("[data-row]"), () => onRemove(e))}
           />
         </div>
       ))}

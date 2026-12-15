@@ -141,3 +141,34 @@
   left: auto;
   right: 0;
 }
+
+/* выпадающие списки появляются и уходят плавно */
+.ai__pop {
+  transform-origin: top left;
+  animation: pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ai__app .ai__pop {
+  transform-origin: top right;
+}
+.ai__pop[data-closing="true"] {
+  animation: pop-out 140ms ease-in forwards;
+  pointer-events: none;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai__pop,
+  .ai__pop[data-closing="true"] {
+    animation: none;
+  }
+}

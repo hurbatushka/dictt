@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type RunningApp } from "../../../shared/api";
 import { IconButton, IconTrash } from "../../../shared/ds";
+import { collapseOut } from "../../../shared/motion";
 import type { AiSettings } from "../../../shared/settings";
 import { RowGroup } from "../RowGroup";
 import { FieldBlock } from "../Section";
@@ -61,7 +62,15 @@ export function AppRules({
                     label="Убрать программу"
                     variant="quiet"
                     size="sm"
-                    onClick={() => patch({ apps: ai.apps.filter((x) => x.app !== r.app) })}
+                    onClick={(ev) => {
+                      const el =
+                        ai.apps.length === 1
+                          ? ev.currentTarget.closest(".ai__apps")
+                          : ev.currentTarget.closest("[data-row]");
+                      collapseOut(el, () =>
+                        patch({ apps: ai.apps.filter((x) => x.app !== r.app) }),
+                      );
+                    }}
                   />
                 </span>
               ),
