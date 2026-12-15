@@ -109,9 +109,10 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
+            // history first: the settings window may already be asking for it
+            app.manage(history::load(&handle));
             let (s, existed) = settings::load(&handle);
             app.manage(SettingsState(Mutex::new(s.clone())));
-            app.manage(history::load(&handle));
             let dictation = dictation::Dictation::new(handle.clone());
             app.manage(dictation.clone());
 

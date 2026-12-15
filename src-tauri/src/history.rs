@@ -97,8 +97,14 @@ pub fn load(app: &AppHandle) -> HistoryState {
     }
 }
 
-fn state(app: &AppHandle) -> tauri::State<'_, HistoryState> {
-    app.state::<HistoryState>()
+/// None until setup has loaded the files: the settings window can ask for history before that
+/// (it did on Windows with a long history, and `state()` panicked, so dictt never started).
+fn state(app: &AppHandle) -> Option<tauri::State<'_, HistoryState>> {
+    let st = app.try_state::<HistoryState>();
+    if st.is_none() {
+        log::warn!("history asked for before it was loaded");
+    }
+    st
 }
 
 fn lock(s: &Store) -> std::sync::MutexGuard<'_, Vec<Entry>> {
@@ -110,7 +116,7 @@ fn persist(app: &AppHandle, kind: Kind) {
     let app = app.clone();
     std::thread::spawn(move || {
         let Some(p) = path(&app, kind) else { return };
-        let st = state(&app);
+        let Some(st) = state(&app) else { return };
         let s = st.get(kind);
         let _io = s.io.lock().unwrap_or_else(|e| e.into_inner());
         let json = match serde_json::to_string(&*lock(s)) {
@@ -128,12 +134,14 @@ fn persist(app: &AppHandle, kind: Kind) {
 }
 
 pub fn list(app: &AppHandle, kind: Kind) -> Vec<Entry> {
-    lock(state(app).get(kind)).clone()
+    state(app).map(|st| lock(st.get(kind)).clone()).unwrap_or_default()
 }
 
 pub fn add(app: &AppHandle, kind: Kind, text: &str) -> Entry {
+    let Some(st) = state(app) else {
+        return Entry { id: now_ms(), at: now_ms(), text: text.to_string() };
+    };
     let entry = {
-        let st = state(app);
         let mut items = lock(st.get(kind));
         if kind == Kind::Copied {
             // copied the same text again: move it to the top instead of a duplicate
@@ -155,11 +163,13 @@ pub fn add(app: &AppHandle, kind: Kind, text: &str) -> Entry {
 }
 
 pub fn delete(app: &AppHandle, kind: Kind, id: u64) {
-    lock(state(app).get(kind)).retain(|e| e.id != id);
+    let Some(st) = state(app) else { return };
+    lock(st.get(kind)).retain(|e| e.id != id);
     persist(app, kind);
 }
 
 pub fn clear(app: &AppHandle, kind: Kind) {
-    lock(state(app).get(kind)).clear();
+    let Some(st) = state(app) else { return };
+    lock(st.get(kind)).clear();
     persist(app, kind);
 }
