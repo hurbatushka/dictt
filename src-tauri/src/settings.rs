@@ -107,6 +107,7 @@ pub struct Settings {
     pub meetings: Meetings,
     /// The first-run setup (permissions, a test dictation) is done or skipped.
     pub onboarded: bool,
+    pub subtitles: crate::subtitles::SubtitleSettings,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -156,6 +157,7 @@ impl Default for Settings {
             clipboard_history: true,
             meetings: Meetings::default(),
             onboarded: false,
+            subtitles: Default::default(),
         }
     }
 }

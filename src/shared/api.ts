@@ -78,7 +78,27 @@ export type MeetingFile = {
 };
 export type MeetingLine = { who: string; at: number; text: string };
 
+export type SubtitlesStatus = {
+  running: boolean;
+  source?: "system" | "microphone" | null;
+  /** все модели для выбранных языков скачаны */
+  modelReady: boolean;
+  /** сколько ещё скачать, МБ */
+  downloadMb: number;
+  /** сколько модели перевода занимают на диске, МБ */
+  diskMb: number;
+  /** язык, который слышно сейчас */
+  lang?: string | null;
+  error?: string | null;
+};
+export type SubtitleLine = { original: string; text: string; lang: string; live: boolean };
+
 type Commands = {
+  subtitles_status: { args: undefined; ret: SubtitlesStatus };
+  set_subtitles: { args: { on: boolean }; ret: SubtitlesStatus };
+  download_subtitles_model: { args: undefined; ret: SubtitlesStatus };
+  remove_subtitles_model: { args: undefined; ret: SubtitlesStatus };
+  preview_subtitles: { args: undefined; ret: undefined };
   meeting_status: { args: undefined; ret: MeetingStatus };
   start_meeting: { args: undefined; ret: MeetingStatus };
   stop_meeting: { args: undefined; ret: undefined };
@@ -145,6 +165,10 @@ export type Events = {
   "meeting://saved": string;
   "meeting://error": string;
   "meeting://consent": null;
+  "subtitles://status": SubtitlesStatus;
+  "subtitles://text": { lines: SubtitleLine[] };
+  "subtitles://progress": { done: number; total: number };
+  "subtitles://error": string;
 };
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -224,6 +248,12 @@ function toneWav(): string {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // браузерный режим: встреча «идёт», реплики появляются раз в пару секунд
+let subtitlesMemory: SubtitlesStatus = {
+  running: false,
+  modelReady: false,
+  downloadMb: 960,
+  diskMb: 470,
+};
 let meetingMemory: MeetingStatus = { recording: false, systemAudio: false };
 let meetingTimer: ReturnType<typeof setInterval> | undefined;
 const MOCK_LINES: MeetingLine[] = [
@@ -284,6 +314,32 @@ const fallbacks: {
     emitLocal("meeting://saved", "demo.md");
     emitLocal("meeting://status", meetingMemory);
   },
+  subtitles_status: async () => subtitlesMemory,
+  set_subtitles: async ({ on }) => {
+    if (on && !subtitlesMemory.modelReady) throw "Сначала скачайте модель перевода";
+    subtitlesMemory = {
+      ...subtitlesMemory,
+      running: on,
+      source: on ? "system" : null,
+      lang: on ? "es" : null,
+    };
+    emitLocal("subtitles://status", subtitlesMemory);
+    return subtitlesMemory;
+  },
+  download_subtitles_model: async () => {
+    const total = subtitlesMemory.downloadMb * 1_000_000;
+    for (let i = 1; i <= 25; i++) {
+      await sleep(80);
+      emitLocal("subtitles://progress", { done: (total * i) / 25, total });
+    }
+    subtitlesMemory = { ...subtitlesMemory, modelReady: true, downloadMb: 0 };
+    return subtitlesMemory;
+  },
+  remove_subtitles_model: async () => {
+    subtitlesMemory = { ...subtitlesMemory, running: false, modelReady: false, downloadMb: 960 };
+    return subtitlesMemory;
+  },
+  preview_subtitles: async () => {},
   list_meetings: async () => meetingsMemory,
   meetings_folder: async () => "/Users/me/Documents/dictt/Встречи",
   open_meeting: async () => {},
@@ -522,4 +578,9 @@ export const api = {
   listMeetings: () => invoke("list_meetings"),
   meetingsFolder: () => invoke("meetings_folder"),
   openMeeting: (path?: string) => invoke("open_meeting", { path }),
+  subtitlesStatus: () => invoke("subtitles_status"),
+  setSubtitles: (on: boolean) => invoke("set_subtitles", { on }),
+  downloadSubtitlesModel: () => invoke("download_subtitles_model"),
+  removeSubtitlesModel: () => invoke("remove_subtitles_model"),
+  previewSubtitles: () => invoke("preview_subtitles"),
 };

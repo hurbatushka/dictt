@@ -72,6 +72,22 @@ type MeetingsSettings = {
   consentSeen: boolean;
 };
 
+export type SubtitlesSource = "system" | "microphone";
+type SubtitlesSettings = {
+  /** звук компьютера (созвон, видео) или микрофон */
+  source: SubtitlesSource;
+  /** "auto": язык слышит отдельная модель; иначе модель tinyasr, среди её языков язык определяется сам */
+  group: string;
+  /** язык субтитров */
+  target: string;
+  /** размер русского текста, px */
+  fontSize: number;
+  /** показывать английский текст над переводом */
+  original: boolean;
+  /** сочетание для вкл/выкл, например "Alt+Shift+KeyS"; пусто — нет */
+  shortcut: string;
+};
+
 export type DictionaryEntry = { from: string; to: string; learned: boolean };
 
 export type Settings = {
@@ -93,6 +109,7 @@ export type Settings = {
   historyEnabled: boolean;
   clipboardHistory: boolean;
   meetings: MeetingsSettings;
+  subtitles: SubtitlesSettings;
   /** предлагать добавить в словарь слово, которое поправили после вставки */
   learn: boolean;
   /** первая настройка пройдена или пропущена */
@@ -138,6 +155,14 @@ export const DEFAULT_SETTINGS: Settings = {
   historyEnabled: true,
   clipboardHistory: true,
   meetings: { folder: "", systemAudio: true, summary: true, consentSeen: false },
+  subtitles: {
+    source: "system",
+    group: "auto",
+    target: "ru",
+    fontSize: 26,
+    original: false,
+    shortcut: "Alt+Shift+KeyS",
+  },
   learn: true,
   onboarded: false,
 };

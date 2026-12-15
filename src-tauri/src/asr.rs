@@ -381,6 +381,47 @@ impl AsrSession {
     }
 }
 
+/// Whether a model is on the computer (bundled or downloaded).
+pub fn downloaded(app: &AppHandle, name: &str) -> bool {
+    model_path(app, name).exists()
+}
+
+/// Downloads a model if needed, without making it the dictation model.
+pub fn ensure(app: &AppHandle, name: &str) -> Result<(), String> {
+    let _busy = BUSY.lock().map_err(|e| e.to_string())?;
+    if !model_path(app, name).exists() {
+        download(app, name)?;
+    }
+    Ok(())
+}
+
+/// A model for a recognizer of its own (subtitles) and all its languages: the dictation model
+/// when it is the same one, otherwise loaded separately.
+pub fn load_extra(app: &AppHandle, name: &str) -> Result<(Arc<Models>, Vec<String>), String> {
+    let active = ACTIVE
+        .read()
+        .ok()
+        .and_then(|a| a.as_ref().filter(|a| a.name == name).map(|a| a.models.clone()));
+    let models = match active {
+        Some(m) => m,
+        None => {
+            let asr = model_path(app, name);
+            let vad = resource(app, "silero_vad.onnx");
+            let asr_bytes = std::fs::read(&asr).map_err(|e| format!("{}: {e}", asr.display()))?;
+            let vad_bytes = std::fs::read(&vad).map_err(|e| format!("{}: {e}", vad.display()))?;
+            let mut m = Models::load(tinyasr::Files {
+                asr: &asr_bytes,
+                vad: &vad_bytes,
+            })
+            .map_err(|e| e.to_string())?;
+            m.set_threads(2);
+            Arc::new(m)
+        }
+    };
+    let langs = models.langs().iter().map(|s| s.to_string()).collect();
+    Ok((models, langs))
+}
+
 /// A long recognition for a meeting: every finished sentence is reported with its time.
 pub struct Segment {
     /// seconds from the start of this stream
