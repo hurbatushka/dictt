@@ -8,6 +8,14 @@
   /* прижат к левому краю окна, справа скругления сверху и снизу */
   border-radius: 0 24px 24px 0;
 }
+/* число справа на том же расстоянии от края подсветки, что и иконка слева (6 px + поле иконки 5 px) */
+.settings > .art-sidebar[data-collapsed="false"] .art-side-item {
+  padding-right: 12px;
+}
+/* свёрнутый сайдбар: иконка ровно по центру подсветки (44 px − 28 px иконки = по 8 px с каждой стороны) */
+.settings > .art-sidebar[data-collapsed="true"] .art-side-item {
+  padding-inline: 8px;
+}
 .settings__main {
   flex: 1;
   min-width: 0;
