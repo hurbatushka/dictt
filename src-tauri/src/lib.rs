@@ -109,12 +109,16 @@ pub fn run() {
         })
         .setup(|app| {
             let handle = app.handle().clone();
-            // history first: the settings window may already be asking for it
             app.manage(history::load(&handle));
             let (s, existed) = settings::load(&handle);
             app.manage(SettingsState(Mutex::new(s.clone())));
             let dictation = dictation::Dictation::new(handle.clone());
             app.manage(dictation.clone());
+            // Windows are made here, not by Tauri before setup ("create": false): a page that asked
+            // for its settings before they were managed got an error and the settings window stayed blank.
+            for w in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(&handle, w)?.build()?;
+            }
 
             #[cfg(target_os = "macos")]
             {
