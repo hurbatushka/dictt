@@ -60,8 +60,11 @@ export function RecognizerField({
       refresh();
     }
   };
+  const chosen = list.find((r) => r.id === value);
+  // выбранная модель не загружена (файл удалён или повреждён): повторный клик скачает и загрузит её
+  const broken = chosen !== undefined && !chosen.active;
   const pick = (id: string) => {
-    if (id === value) return;
+    if (id === value && !broken) return;
     run(id, async () => {
       await api.prepareRecognizer(id);
       onChange(id);
@@ -72,7 +75,6 @@ export function RecognizerField({
     { id: "", title: "tinyasr", downloaded: true, sizeMb: 0 },
     ...list.map((r) => ({ id: r.id, title: r.title, downloaded: r.downloaded, sizeMb: r.sizeMb })),
   ];
-  const chosen = list.find((r) => r.id === value);
   const removable = list.filter((r) => r.downloaded && r.id !== value);
 
   let hint = "Встроенная модель: пишет на лету и знает все языки из списка выше.";
@@ -80,6 +82,8 @@ export function RecognizerField({
     hint = `${chosen.note}. Распознаёт запись целиком после остановки, поэтому «Писать на лету» с ней не работает.`;
     if (!gigaamServes(value, language))
       hint += " Выбранный язык речи GigaAM не знает: его по-прежнему распознаёт tinyasr.";
+    if (broken)
+      hint = `${chosen.title} не загружена, пока диктовку распознаёт tinyasr. Нажмите на плитку, чтобы скачать её снова.`;
   }
 
   return (
@@ -127,7 +131,7 @@ export function RecognizerField({
               variant="quiet"
               size="xs"
               disabled={busy !== null}
-              onClick={() => run(r.id, () => api.removeRecognizer(r.id))}
+              onClick={() => run(`remove:${r.id}`, () => api.removeRecognizer(r.id))}
             >
               Удалить {r.title} ({Math.round(r.sizeMb)} МБ)
             </Button>

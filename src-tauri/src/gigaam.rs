@@ -59,6 +59,8 @@ pub struct RecognizerInfo {
     pub note: String,
     pub size_mb: f64,
     pub downloaded: bool,
+    /// loaded and recognizing dictation now
+    pub active: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -85,7 +87,12 @@ pub fn downloaded(app: &AppHandle, id: &str) -> bool {
     path(app, id).exists()
 }
 
+fn loaded_id() -> Option<String> {
+    LOADED.read().ok()?.as_ref().map(|l| l.id.clone())
+}
+
 pub fn list(app: &AppHandle) -> Vec<RecognizerInfo> {
+    let active = loaded_id();
     CATALOG
         .iter()
         .map(|r| RecognizerInfo {
@@ -94,18 +101,19 @@ pub fn list(app: &AppHandle) -> Vec<RecognizerInfo> {
             note: r.note.into(),
             size_mb: r.size_mb,
             downloaded: downloaded(app, r.id),
+            active: active.as_deref() == Some(r.id),
         })
         .collect()
 }
 
-/// Whether GigaAM recognizes dictation in this speech language: a model is chosen and loaded.
-pub fn serves(lang: &str) -> bool {
-    let loaded = LOADED.read().map(|l| l.is_some()).unwrap_or(false);
-    loaded && (lang == "auto" || LANGS.contains(&lang))
+/// A speech language GigaAM knows ("auto" means one of them).
+fn knows(lang: &str) -> bool {
+    lang == "auto" || LANGS.contains(&lang)
 }
 
-pub fn loaded() -> bool {
-    LOADED.read().map(|l| l.is_some()).unwrap_or(false)
+/// Whether GigaAM recognizes dictation in this speech language: a model is chosen and loaded.
+pub fn serves(lang: &str) -> bool {
+    knows(lang) && LOADED.read().map(|l| l.is_some()).unwrap_or(false)
 }
 
 fn download(app: &AppHandle, r: &Recognizer) -> Result<(), String> {
@@ -128,7 +136,7 @@ fn download(app: &AppHandle, r: &Recognizer) -> Result<(), String> {
         let mut out = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
         let mut hash = Sha256::new();
         let mut buf = vec![0u8; 256 * 1024];
-        let mut done = 0u64;
+        let (mut done, mut last) = (0u64, 0u64);
         loop {
             let n = body
                 .read(&mut buf)
@@ -139,14 +147,18 @@ fn download(app: &AppHandle, r: &Recognizer) -> Result<(), String> {
             hash.update(&buf[..n]);
             out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
             done += n as u64;
-            let _ = app.emit(
-                "models://progress",
-                Progress {
-                    name: r.id.into(),
-                    done,
-                    total,
-                },
-            );
+            // no more often than every 256 KB, like the tinyasr downloads
+            if done - last >= 256 * 1024 || done == total {
+                last = done;
+                let _ = app.emit(
+                    "models://progress",
+                    Progress {
+                        name: r.id.into(),
+                        done,
+                        total,
+                    },
+                );
+            }
         }
         let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
         if got != r.sha256 {
@@ -164,11 +176,7 @@ fn download(app: &AppHandle, r: &Recognizer) -> Result<(), String> {
 }
 
 fn load(app: &AppHandle, id: &str) -> Result<(), String> {
-    if LOADED
-        .read()
-        .ok()
-        .is_some_and(|l| l.as_ref().is_some_and(|l| l.id == id))
-    {
+    if loaded_id().as_deref() == Some(id) {
         return Ok(());
     }
     let started = std::time::Instant::now();
@@ -217,14 +225,13 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
     if crate::settings::current(app).recognizer == id {
         return Err("Сначала выберите другую модель".into());
     }
-    if LOADED
-        .read()
-        .ok()
-        .is_some_and(|l| l.as_ref().is_some_and(|l| l.id == id))
-    {
+    if loaded_id().as_deref() == Some(id) {
         unload();
     }
-    match std::fs::remove_file(path(app, id)) {
+    let file = path(app, id);
+    // a download cut short by quitting leaves its .part behind
+    let _ = std::fs::remove_file(file.with_extension("gguf.part"));
+    match std::fs::remove_file(file) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
     }
@@ -232,6 +239,8 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
 
 /// Loads the saved recognizer at startup. A missing file leaves dictation on tinyasr.
 pub fn load_saved(app: &AppHandle) {
+    // under BUSY: a choice made meanwhile in the settings wins over the one read here
+    let _busy = BUSY.lock();
     let id = crate::settings::current(app).recognizer;
     if id.is_empty() {
         return;
@@ -240,7 +249,6 @@ pub fn load_saved(app: &AppHandle) {
         log::warn!("recognizer {id} is not on this computer, dictation uses tinyasr");
         return;
     }
-    let _busy = BUSY.lock();
     if let Err(e) = load(app, &id) {
         log::error!("{e}");
     }
@@ -270,9 +278,12 @@ pub fn recognize(pcm: &[f32]) -> String {
             );
             t.text.trim().to_string()
         }
+        // a cut-off or repeating output still carries the text recognized so far
         Err(e) => {
             log::error!("{} failed: {e}", loaded.id);
-            String::new()
+            e.partial()
+                .map(|t| t.text.trim().to_string())
+                .unwrap_or_default()
         }
     }
 }
@@ -312,18 +323,21 @@ mod tests {
         assert_eq!(recognize(&[0.5; 100]), "");
     }
 
+    #[test]
+    fn languages_outside_gigaam_stay_on_tinyasr() {
+        assert!(knows("ru") && knows("en") && knows("auto"));
+        assert!(!knows("uk") && !knows("es"));
+    }
+
     /// Needs a GigaAM file: DICTT_GIGAAM=/path/model.gguf cargo test gigaam_speech -- --ignored
+    /// Runs the session directly: the shared model slot would send other tests' dictation to GigaAM.
     #[test]
     #[ignore = "needs a GigaAM model file"]
     fn gigaam_speech_transcribes() {
         let Ok(model) = std::env::var("DICTT_GIGAAM") else {
             return;
         };
-        let session = Model::load(&model).unwrap().session().unwrap();
-        *LOADED.write().unwrap() = Some(Loaded {
-            id: "test".into(),
-            session: Mutex::new(session),
-        });
+        let mut session = Model::load(&model).unwrap().session().unwrap();
         let bytes = std::fs::read(format!(
             "{}/tests/fixtures/privet.f32",
             env!("CARGO_MANIFEST_DIR")
@@ -335,9 +349,12 @@ mod tests {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        let text = recognize(&audio).to_lowercase();
+        let text = session
+            .run(&audio, &RunOptions::default())
+            .unwrap()
+            .text
+            .to_lowercase();
         println!("TRANSCRIPT: {text}");
         assert!(text.contains("привет") && text.contains("провер"), "{text}");
-        assert!(serves("ru") && serves("auto") && !serves("uk"));
     }
 }

@@ -59,9 +59,13 @@ struct Progress {
     total: u64,
 }
 
-/// Dictation can start: tinyasr is loaded, or a GigaAM recognizer is.
 pub fn loaded() -> bool {
-    crate::gigaam::loaded() || ACTIVE.read().map(|a| a.is_some()).unwrap_or(false)
+    ACTIVE.read().map(|a| a.is_some()).unwrap_or(false)
+}
+
+/// Dictation in this language can start: GigaAM serves it, or tinyasr is loaded.
+pub fn ready(lang: &str) -> bool {
+    crate::gigaam::serves(lang) || loaded()
 }
 
 fn active_name() -> Option<String> {

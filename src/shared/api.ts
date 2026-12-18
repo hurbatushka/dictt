@@ -65,6 +65,8 @@ export type Recognizer = {
   note: string;
   sizeMb: number;
   downloaded: boolean;
+  /** загружена и сейчас распознаёт диктовку */
+  active: boolean;
 };
 
 export type MeetingStatus = {
@@ -236,6 +238,7 @@ const recognizersMemory: Recognizer[] = [
     note: "Модель Сбера, точнее tinyasr на русской речи",
     sizeMb: 243.3,
     downloaded: false,
+    active: false,
   },
   {
     id: "gigaam-dev",
@@ -243,6 +246,7 @@ const recognizersMemory: Recognizer[] = [
     note: "GigaAM-v4, дообученная на IT-терминах: Claude Code, GitHub, vLLM",
     sizeMb: 243.3,
     downloaded: false,
+    active: false,
   },
 ];
 
@@ -429,11 +433,12 @@ const fallbacks: {
       }
       r.downloaded = true;
     }
+    for (const x of recognizersMemory) x.active = x === r;
   },
   remove_recognizer: async ({ id }) => {
     if (memory.recognizer === id) throw new Error("Сначала выберите другую модель");
     const r = recognizersMemory.find((x) => x.id === id);
-    if (r) r.downloaded = false;
+    if (r) Object.assign(r, { downloaded: false, active: false });
   },
   set_settings: async (a) => {
     memory = a?.settings ?? memory;
