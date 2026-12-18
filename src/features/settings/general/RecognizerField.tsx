@@ -71,17 +71,26 @@ export function RecognizerField({
     });
   };
 
+  // языки — прямо на плитке: GigaAM знает только русский и английский
   const tiles = [
-    { id: "", title: "tinyasr", downloaded: true, sizeMb: 0 },
-    ...list.map((r) => ({ id: r.id, title: r.title, downloaded: r.downloaded, sizeMb: r.sizeMb })),
+    { id: "", title: "tinyasr", langs: "все языки", downloaded: true, sizeMb: 0 },
+    ...list.map((r) => ({
+      id: r.id,
+      title: r.title,
+      langs: "RU · EN",
+      downloaded: r.downloaded,
+      sizeMb: r.sizeMb,
+    })),
   ];
   const removable = list.filter((r) => r.downloaded && r.id !== value);
 
   let hint = "Встроенная модель: пишет на лету и знает все языки из списка выше.";
   if (chosen) {
-    hint = `${chosen.note}. Распознаёт запись целиком после остановки, поэтому «Писать на лету» с ней не работает.`;
-    if (!gigaamServes(value, language))
-      hint += " Выбранный язык речи GigaAM не знает: его по-прежнему распознаёт tinyasr.";
+    hint = gigaamServes(value, language)
+      ? `${chosen.note}. Знает русский и английский; на других языках речи диктовку распознаёт tinyasr, а выбор модели сохраняется.`
+      : `Выбранный язык речи ${chosen.title} не знает, поэтому сейчас диктовку распознаёт tinyasr. Для русского и английского снова включится ${chosen.title}, выбирать заново не нужно.`;
+    hint +=
+      " Распознаёт запись целиком после остановки, поэтому «Писать на лету» с ней не работает.";
     if (broken)
       hint = `${chosen.title} не загружена, пока диктовку распознаёт tinyasr. Нажмите на плитку, чтобы скачать её снова.`;
   }
@@ -103,13 +112,15 @@ export function RecognizerField({
               style={{ "--p": progress } as CSSProperties}
             >
               <span className="lang__name">{t.title}</span>
-              {loading ? (
-                <span className="lang__meta">
-                  {t.downloaded ? "…" : `${Math.round(progress * 100)}%`}
-                </span>
-              ) : (
-                !t.downloaded && <span className="lang__meta">↓ {Math.round(t.sizeMb)} МБ</span>
-              )}
+              <span className="lang__meta">
+                {loading
+                  ? t.downloaded
+                    ? "…"
+                    : `${Math.round(progress * 100)}%`
+                  : t.downloaded
+                    ? t.langs
+                    : `${t.langs} · ↓ ${Math.round(t.sizeMb)} МБ`}
+              </span>
             </button>
           );
         })}

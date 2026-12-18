@@ -235,6 +235,12 @@
 .langs--wide {
   grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
 }
+/* у моделей под именем строка с языками и размером: в одну строку с именем она не влезает */
+.langs--wide .lang {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--art-space-0-5);
+}
 .recognizers__remove {
   display: flex;
   flex-wrap: wrap;
