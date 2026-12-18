@@ -11,8 +11,8 @@ export function AboutSection({ updater, ...props }: SectionProps & { updater: Up
   return (
     <Section group="Приложение" title="О dictt">
       <Text tone={2}>
-        Локальная диктовка. Распознавание: tinyasr, работает на этом компьютере. Лицензия модели и
-        библиотеки: GPL-3.0.
+        Локальная диктовка, всё распознаётся на этом компьютере: tinyasr (модель и библиотека под
+        GPL-3.0) или, по выбору в «Основном», GigaAM через transcribe.cpp (обе под MIT).
       </Text>
       <StatsBlock />
       <UpdatesBlock {...props} updater={updater} />

@@ -1,5 +1,7 @@
 use crate::settings::{self, Hotkey, Settings, SettingsState};
-use crate::{ai, asr, audio, dictation, history, hotkey, insert, permissions, tray, updater};
+use crate::{
+    ai, asr, audio, dictation, gigaam, history, hotkey, insert, permissions, tray, updater,
+};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
@@ -129,6 +131,28 @@ pub fn speech_models(app: AppHandle) -> Vec<asr::SpeechModel> {
 #[tauri::command]
 pub async fn prepare_language(app: AppHandle, lang: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || asr::prepare(&app, &lang))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// GigaAM recognizers dictation can use instead of tinyasr, and which are downloaded.
+#[tauri::command]
+pub fn recognizers(app: AppHandle) -> Vec<gigaam::RecognizerInfo> {
+    gigaam::list(&app)
+}
+
+/// Downloads a recognizer if needed and loads it; an empty id goes back to tinyasr.
+#[tauri::command]
+pub async fn prepare_recognizer(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || gigaam::prepare(&app, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Deletes a downloaded recognizer that is not the chosen one.
+#[tauri::command]
+pub async fn remove_recognizer(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || gigaam::remove(&app, &id))
         .await
         .map_err(|e| e.to_string())?
 }

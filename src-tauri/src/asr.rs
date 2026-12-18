@@ -63,6 +63,11 @@ pub fn loaded() -> bool {
     ACTIVE.read().map(|a| a.is_some()).unwrap_or(false)
 }
 
+/// Dictation in this language can start: GigaAM serves it, or tinyasr is loaded.
+pub fn ready(lang: &str) -> bool {
+    crate::gigaam::serves(lang) || loaded()
+}
+
 fn active_name() -> Option<String> {
     ACTIVE.read().ok()?.as_ref().map(|a| a.name.clone())
 }
@@ -246,6 +251,7 @@ pub fn load_async(app: &AppHandle, lang: String) {
     let _ = std::thread::Builder::new()
         .name("dictt-models".into())
         .spawn(move || {
+            crate::gigaam::load_saved(&app);
             let _busy = BUSY.lock();
             let name = model_for(&lang);
             let name = if model_path(&app, name).exists() {
@@ -294,6 +300,26 @@ pub fn join_words(words: &[Word], out: &mut String) {
         }
         out.push_str(&w.text);
     }
+}
+
+/// GigaAM: collects the recording and recognizes it at once when the key stops it.
+fn run_whole(rx: mpsc::Receiver<Msg>) -> String {
+    let mut pcm: Vec<f32> = Vec::new();
+    while let Ok(msg) = rx.recv() {
+        match msg {
+            Msg::Audio(chunk) => pcm.extend_from_slice(&chunk),
+            Msg::Finish(requested_at) => {
+                let text = crate::gigaam::recognize(&pcm);
+                log::info!(
+                    "asr finish took {} ms (whole recording)",
+                    requested_at.elapsed().as_millis()
+                );
+                return text;
+            }
+            Msg::Cancel => return String::new(),
+        }
+    }
+    String::new()
 }
 
 fn run(
@@ -349,6 +375,16 @@ fn run(
 
 impl AsrSession {
     pub fn start(lang: &str, on_partial: impl Fn(String) + Send + 'static) -> Option<AsrSession> {
+        if crate::gigaam::serves(lang) {
+            // the whole recording is recognized after stop: there are no partial words to show
+            drop(on_partial);
+            let (tx, rx) = mpsc::channel();
+            let handle = std::thread::Builder::new()
+                .name("dictt-asr".into())
+                .spawn(move || run_whole(rx))
+                .ok()?;
+            return Some(AsrSession { tx, handle });
+        }
         let models = ACTIVE.read().ok()?.as_ref()?.models.clone();
         let all: Vec<String> = models.langs().iter().map(|s| s.to_string()).collect();
         // uz has several writing variants ("uz-Latn", "uz-Cyrl"...): a language matches all its variants

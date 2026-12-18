@@ -10,6 +10,12 @@ on:
 permissions:
   contents: write
 
+env:
+  # transcribe.cpp (GigaAM) builds ggml for the build machine's CPU unless told otherwise; on
+  # Windows nothing pins a floor (macOS gets one from transcribe-cpp-sys), and a release built on a
+  # runner with AVX-512 would crash on users' CPUs without it. AVX2 + FMA: Intel Haswell / AMD Zen and newer.
+  WINDOWS_CPU_FLOOR: -DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+
 jobs:
   # One hidden draft release for every job below. Users get it only after `ship` sees the tests
   # and every build pass and publishes it (gh release edit --draft=false).
@@ -138,6 +144,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TRANSCRIBE_CMAKE_ARGS: ${{ matrix.platform == 'windows-latest' && env.WINDOWS_CPU_FLOOR || '' }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: dictt ${{ github.ref_name }}
@@ -219,6 +226,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TRANSCRIBE_CMAKE_ARGS: ${{ env.WINDOWS_CPU_FLOOR }}
         run: |
           bun install --frozen-lockfile
           echo '{"bundle":{"createUpdaterArtifacts":false,"windows":{"webviewInstallMode":{"type":"offlineInstaller"}}}}' > offline.json
