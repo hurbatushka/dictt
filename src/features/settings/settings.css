@@ -231,6 +231,15 @@
   transform: scaleX(var(--p));
   transition: transform 120ms linear;
 }
+/* названия моделей длиннее названий языков: плитки шире, чтобы имя не переносилось */
+.langs--wide {
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+}
+.recognizers__remove {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--art-space-2);
+}
 .lang__meta {
   flex: none;
   font-size: var(--art-text-xs);

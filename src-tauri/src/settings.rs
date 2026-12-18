@@ -90,6 +90,8 @@ pub struct Settings {
     pub show_in_dock: bool,
     pub indicator: Indicator,
     pub language: String,
+    /// Dictation recognizer: empty is tinyasr, otherwise a GigaAM model id from `gigaam::CATALOG`.
+    pub recognizer: String,
     /// Empty selects the system default input device.
     pub microphone: String,
     /// Offer a dictionary entry when the user corrects a word after insertion.
@@ -146,6 +148,7 @@ impl Default for Settings {
             show_in_dock: false,
             indicator: Indicator::default(),
             language: "ru".into(),
+            recognizer: String::new(),
             microphone: String::new(),
             learn: true,
             dictionary: vec![],

@@ -18,6 +18,8 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-ap
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
+# GigaAM recognizers; built from source by CMake (needs CMake and a C++ compiler)
+transcribe-cpp = { version = "0.6.0", default-features = false }
 tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "badcc8528b3d6a6c1745328d6ec387589e980f09" }
 cpal = "0.15"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -42,6 +44,7 @@ sha2 = "0.10"
 [target.'cfg(target_os = "macos")'.dependencies]
 # Apple's BLAS for the translation model's matrix products
 candle-core = { version = "0.11", features = ["accelerate"] }
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["metal"] }
 core-graphics = "0.24"
 core-foundation = "0.10"
 objc2 = "0.6"

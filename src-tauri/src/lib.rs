@@ -6,6 +6,7 @@ mod clipboard;
 mod commands;
 mod dictation;
 mod fullscreen;
+mod gigaam;
 mod history;
 mod hotkey;
 mod hud;
@@ -60,6 +61,9 @@ pub fn run() {
             commands::speech_models,
             commands::answer_suggestion,
             commands::prepare_language,
+            commands::recognizers,
+            commands::prepare_recognizer,
+            commands::remove_recognizer,
             commands::permissions_status,
             commands::open_permission_settings,
             commands::request_accessibility,
