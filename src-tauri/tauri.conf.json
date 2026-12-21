@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "settings",
+        "create": false,
         "title": "dictt",
         "url": "index.html#/settings",
         "width": 1080,
@@ -24,6 +25,7 @@
       },
       {
         "label": "hud",
+        "create": false,
         "title": "dictt hud",
         "url": "index.html#/hud",
         "width": 240,
