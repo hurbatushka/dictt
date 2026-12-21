@@ -107,6 +107,8 @@ export type Settings = {
   liveTyping: boolean;
   indicator: IndicatorSettings;
   language: Language;
+  /** чем распознаётся диктовка: пусто — tinyasr, иначе id модели GigaAM */
+  recognizer: string;
   microphone: string;
   dictionary: DictionaryEntry[];
   ai: AiSettings;
@@ -141,6 +143,7 @@ export const DEFAULT_SETTINGS: Settings = {
     edge: "aura",
   },
   language: "ru",
+  recognizer: "",
   microphone: "",
   dictionary: [],
   ai: {

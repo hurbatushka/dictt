@@ -58,6 +58,17 @@ export type SpeechModel = {
   active: boolean;
 };
 
+/** Модель GigaAM, которой можно распознавать диктовку вместо tinyasr. */
+export type Recognizer = {
+  id: string;
+  title: string;
+  note: string;
+  sizeMb: number;
+  downloaded: boolean;
+  /** загружена и сейчас распознаёт диктовку */
+  active: boolean;
+};
+
 export type MeetingStatus = {
   recording: boolean;
   startedAt?: number;
@@ -130,6 +141,9 @@ type Commands = {
   speech_models: { args: undefined; ret: SpeechModel[] };
   answer_suggestion: { args: { accept: boolean; from: string; to: string }; ret: undefined };
   prepare_language: { args: { lang: string }; ret: undefined };
+  recognizers: { args: undefined; ret: Recognizer[] };
+  prepare_recognizer: { args: { id: string }; ret: undefined };
+  remove_recognizer: { args: { id: string }; ret: undefined };
   set_settings: { args: { settings: Settings }; ret: Settings };
   capture_hotkey: { args: undefined; ret: Hotkey };
   cancel_hotkey_capture: { args: undefined; ret: undefined };
@@ -218,6 +232,24 @@ const modelsMemory: SpeechModel[] = [
   { name: "en-fa", langs: ["fa", "en"], sizeMb: 28.7, downloaded: false, active: false },
   { name: "en-km", langs: ["km", "en"], sizeMb: 28.7, downloaded: false, active: false },
   { name: "uz", langs: ["uz", "en"], sizeMb: 32.6, downloaded: false, active: false },
+];
+const recognizersMemory: Recognizer[] = [
+  {
+    id: "gigaam-v4",
+    title: "GigaAM-v4",
+    note: "Модель Сбера, точнее tinyasr на русской речи",
+    sizeMb: 243.3,
+    downloaded: false,
+    active: false,
+  },
+  {
+    id: "gigaam-dev",
+    title: "GigaAM-Dev",
+    note: "GigaAM-v4, дообученная на IT-терминах: Claude Code, GitHub, vLLM",
+    sizeMb: 243.3,
+    downloaded: false,
+    active: false,
+  },
 ];
 
 function toneWav(): string {
@@ -392,6 +424,24 @@ const fallbacks: {
     }
     for (const x of modelsMemory) x.active = x === m;
   },
+  recognizers: async () => recognizersMemory.map((r) => ({ ...r })),
+  prepare_recognizer: async ({ id }) => {
+    const r = recognizersMemory.find((x) => x.id === id);
+    if (r && !r.downloaded) {
+      const total = r.sizeMb * 1_048_576;
+      for (let i = 1; i <= 20; i++) {
+        await sleep(90);
+        emitLocal("models://progress", { name: r.id, done: (total * i) / 20, total });
+      }
+      r.downloaded = true;
+    }
+    for (const x of recognizersMemory) x.active = x === r;
+  },
+  remove_recognizer: async ({ id }) => {
+    if (memory.recognizer === id) throw new Error("Сначала выберите другую модель");
+    const r = recognizersMemory.find((x) => x.id === id);
+    if (r) Object.assign(r, { downloaded: false, active: false });
+  },
   set_settings: async (a) => {
     memory = a?.settings ?? memory;
     emitLocal("settings://changed", memory);
@@ -544,6 +594,9 @@ export const api = {
   answerSuggestion: (accept: boolean, from: string, to: string) =>
     invoke("answer_suggestion", { accept, from, to }),
   prepareLanguage: (lang: string) => invoke("prepare_language", { lang }),
+  recognizers: () => invoke("recognizers"),
+  prepareRecognizer: (id: string) => invoke("prepare_recognizer", { id }),
+  removeRecognizer: (id: string) => invoke("remove_recognizer", { id }),
   setSettings: (settings: Settings) => invoke("set_settings", { settings }),
   captureHotkey: () => invoke("capture_hotkey"),
   clearAiContext: () => invoke("clear_ai_context"),

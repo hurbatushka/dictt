@@ -164,11 +164,11 @@ impl Dictation {
         }
         g.generation += 1;
         crate::learn::cancel();
-        if !asr::loaded() {
+        let s = settings::current(&self.app);
+        if !asr::ready(&s.language) {
             self.fail(&mut g, "Модель ещё загружается");
             return;
         }
-        let s = settings::current(&self.app);
         // «правка выделенного»: read what is selected before anything is typed over it
         let selected = if s.ai.enabled && s.ai.edit && permissions::accessibility(false) {
             crate::learn::selection()
@@ -178,7 +178,12 @@ impl Dictation {
         if selected.is_some() {
             log::info!("editing the selected text");
         }
-        let live = if selected.is_none() && s.live_typing && permissions::accessibility(false) {
+        // GigaAM gives no partial words: live typing would only type the whole text key by key at the end
+        let live = if selected.is_none()
+            && s.live_typing
+            && !crate::gigaam::serves(&s.language)
+            && permissions::accessibility(false)
+        {
             LiveTyper::start()
         } else {
             None

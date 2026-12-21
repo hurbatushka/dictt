@@ -7,6 +7,7 @@
 ## Стек
 - Tauri 2, Rust (edition 2024), фронтенд Vite + React 18 + TypeScript, менеджер пакетов Bun.
 - Распознавание: crate `tinyasr` из git `https://github.com/dkaraush/tinyasr`, rev `58079749c5b6b7a42b5fba3a7d14f9e65af2baa1`. Лицензия GPL-3.0-or-later, поэтому весь dictt тоже GPL-3.0-or-later.
+- Распознавание диктовки на выбор: модели GigaAM через crate `transcribe-cpp` (transcribe.cpp на ggml, MIT; собирается из исходников CMake, нужен C++-компилятор). Модели скачиваются по кнопке в настройках, см. «Распознавание».
 - Модели в `models/`: `en-ru-uk.tzf` (распакованная) и `silero_vad.onnx`. В сборку идут как ресурсы Tauri (`bundle.resources`).
 - Логотип: `dictt.svg` в корне. Белый, однотонный: подходит для template-иконки в строке меню.
 
@@ -33,6 +34,9 @@
 - `set_settings(settings: Settings) -> Settings` — сохраняет, применяет (клавиша, Dock, позиция индикатора) и шлёт `settings://changed`
 - `capture_hotkey() -> Hotkey` — ждёт следующую нажатую клавишу (включая одиночные модификаторы) и возвращает её; таймаут 10 с
 - `get_model_info() -> { name: string, langs: string[], sizeMb: number, loaded: boolean }`
+- `recognizers() -> { id, title, note, sizeMb, downloaded, active }[]` — модели GigaAM, которыми можно распознавать диктовку; `active` — загружена и распознаёт сейчас
+- `prepare_recognizer(id)` — скачать (с проверкой SHA-256, прогресс в `models://progress` с `name = id`) и загрузить; пустой `id` — вернуться к tinyasr и освободить память. Выбор хранится в `Settings.recognizer`
+- `remove_recognizer(id)` — удалить скачанную модель, если она не выбрана
 - `permissions_status() -> { microphone: "granted"|"denied"|"unknown", accessibility: boolean }`
 - `open_permission_settings(kind: "microphone"|"accessibility")`
 - `start_dictation()` / `stop_dictation()` / `cancel_dictation()` — то же, что клавиша (для меню в трее)
@@ -76,6 +80,8 @@ type Settings = {
 
 ## Распознавание
 `tinyasr::Models` грузится один раз при старте в фоне (`set_threads(4)`). На каждую диктовку — `Session::new(&models, &[lang], Options::default())` в рабочем потоке; аудио из канала → `push`; `Commit` копим, `Partial` шлём событием; по stop → `finish()`. Слова склеиваем пробелами, кроме `join == true`. Язык `auto` → `&["ru","uk","en"]`.
+
+GigaAM (`src-tauri/src/gigaam.rs`), если в настройках выбрана модель (`recognizer` — id из `gigaam::CATALOG`), а язык речи `ru`, `en` или `auto`: аудио диктовки копится целиком и распознаётся одним `Session::run` после stop. Живого текста и `dictation://partial` при этом нет, режим «Писать на лету» не включается: текст вставляется обычным путём. Готовность к диктовке — `asr::ready(lang)`; `asr::loaded()` по-прежнему только про tinyasr (её ждут встречи). Другие языки, встречи и субтитры остаются на tinyasr. Файлы — `<app data>/models/<id>.gguf`, адреса в каталоге привязаны к ревизии репозитория на Hugging Face вместе с SHA-256. Модель грузится при старте (`asr::load_async`) и по выбору в настройках; нет файла — диктовка идёт через tinyasr. Почти тишина (пик < 0.004) в модель не отправляется: на ней она выдумывает слова. Обрезанный или зациклившийся вывод (`OutputTruncated`/`OutputRepetition`) отдаёт частичный текст. ggml собирается под процессор сборочной машины; для macOS порог ставит transcribe-cpp-sys, для Windows его задаёт `release.yml` (`WINDOWS_CPU_FLOOR`: AVX2 + FMA), иначе установщик с раннера с AVX-512 падал бы у пользователей.
 
 ## Вставка
 Словарь: замена целых слов/фраз без учёта регистра. Потом `arboard`: запомнить буфер → положить текст → `enigo` нажать Cmd+V / Ctrl+V → через 400 мс вернуть старый буфер (если `restoreClipboard`).

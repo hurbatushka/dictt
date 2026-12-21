@@ -7,6 +7,7 @@ import { FieldBlock, Section, type SectionProps } from "../Section";
 import { HotkeyField } from "./HotkeyField";
 import { LanguageField } from "./LanguageField";
 import { PermissionsNotice } from "./PermissionsNotice";
+import { gigaamServes, RecognizerField } from "./RecognizerField";
 
 const MODES = [
   { value: "hold", label: "Удерживать" },
@@ -102,12 +103,21 @@ export function GeneralSection({ settings: s, update }: SectionProps) {
       <FieldBlock label="Язык речи">
         <LanguageField value={s.language} onChange={(language) => update({ language })} />
       </FieldBlock>
+      <FieldBlock label="Модель распознавания">
+        <RecognizerField
+          value={s.recognizer}
+          language={s.language}
+          onChange={(recognizer) => update({ recognizer })}
+        />
+      </FieldBlock>
       <RowGroup
         title="Распознавание"
         rows={[
           {
             label: "Писать на лету",
-            caption: "Текст появляется, пока говоришь, а знаки препинания поправятся сами",
+            caption: gigaamServes(s.recognizer, s.language)
+              ? "С GigaAM текст появится после остановки записи"
+              : "Текст появляется, пока говоришь, а знаки препинания поправятся сами",
             control: (
               <Switch
                 aria-label="Писать на лету"

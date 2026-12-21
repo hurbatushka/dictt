@@ -9,6 +9,7 @@
 ## Что умеет
 
 - **Работает без интернета.** Речь распознаёт [tinyasr](https://github.com/dkaraush/tinyasr) прямо на компьютере: русский, украинский, английский. Звук никуда не уходит.
+- **Модель точнее на выбор.** Для русской и английской диктовки можно скачать в настройках [GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4) или [GigaAM-Dev](https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF), дообученную на IT-терминах (~245 МБ, через [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)). Они реже теряют слова, но распознают запись целиком после остановки, без текста на лету.
 - **Пишет на лету.** Текст появляется, пока вы говорите, а знаки препинания и окончания поправляются сами.
 - **Любая клавиша.** По умолчанию правый ⌥ Option (на Windows правый Alt): держите и говорите или нажмите дважды и говорите свободно. Esc отменяет.
 - **Индикатор, который не мешает.** Снизу, сверху, из чёлки, островком, у курсора или в углу. Точки, полосы или капля, шесть цветов, Liquid Glass на macOS 26. Отдельное место для полноэкранных приложений.
@@ -37,7 +38,7 @@ dictt пока не подписан у Apple и Microsoft, поэтому пр�
 
 ## Сборка из исходников
 
-Нужны [Rust](https://rustup.rs), [Bun](https://bun.sh) и для macOS — Xcode Command Line Tools.
+Нужны [Rust](https://rustup.rs), [Bun](https://bun.sh), [CMake](https://cmake.org) и C++-компилятор: на macOS — Xcode Command Line Tools, на Windows — Visual Studio Build Tools (рабочая нагрузка «Разработка классических приложений на C++»).
 
 ```bash
 git clone https://github.com/hurbatushka/dictt.git
