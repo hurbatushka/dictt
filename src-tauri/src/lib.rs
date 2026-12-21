@@ -1,4 +1,5 @@
 mod ai;
+mod ai_cache;
 mod apps;
 mod asr;
 mod audio;
@@ -76,6 +77,8 @@ pub fn run() {
             commands::has_ai_key,
             commands::list_ai_models,
             commands::test_ai,
+            commands::ai_cache_count,
+            commands::clear_ai_cache,
             commands::running_apps,
             commands::get_stats,
             commands::pending_update,
@@ -111,6 +114,7 @@ pub fn run() {
             let handle = app.handle().clone();
             // history first: the settings window may already be asking for it
             app.manage(history::load(&handle));
+            ai_cache::init(&handle);
             let (s, existed) = settings::load(&handle);
             app.manage(SettingsState(Mutex::new(s.clone())));
             let dictation = dictation::Dictation::new(handle.clone());

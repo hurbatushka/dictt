@@ -59,6 +59,10 @@ export type AiSettings = {
     /** «Переведи на английский …» в начале речи переводит эту фразу */
     phrase: boolean;
   };
+  /** тот же текст в том же режиме — сохранённый ответ, без запроса */
+  cache: boolean;
+  /** сервис кэширует постоянную часть запроса */
+  promptCache: boolean;
 };
 
 type MeetingsSettings = {
@@ -151,6 +155,8 @@ export const DEFAULT_SETTINGS: Settings = {
     context: true,
     edit: true,
     translate: { to: "en", phrase: true },
+    cache: true,
+    promptCache: true,
   },
   historyEnabled: true,
   clipboardHistory: true,

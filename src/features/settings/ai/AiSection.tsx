@@ -6,6 +6,7 @@ import type { AiSettings } from "../../../shared/settings";
 import { RowGroup } from "../RowGroup";
 import { FieldBlock, Section, type SectionProps } from "../Section";
 import { AppRules } from "./AppRules";
+import { CacheBlock } from "./CacheBlock";
 import { EditTab } from "./EditTab";
 import { KeyField } from "./KeyField";
 import { ModelPicker } from "./ModelPicker";
@@ -164,6 +165,7 @@ export function AiSection({ settings, update }: SectionProps) {
         )}
         {tab === "edit" && <EditTab ai={ai} patch={patch} />}
         {tab === "translate" && <TranslateTab ai={ai} patch={patch} />}
+        <CacheBlock ai={ai} patch={patch} />
       </div>
     </Section>
   );

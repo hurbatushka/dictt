@@ -160,6 +160,10 @@ pub struct AiSettings {
     /// text selected when dictation starts is changed by the spoken request
     pub edit: bool,
     pub translate: TranslateSettings,
+    /// the same text in the same mode gets the saved answer, without a request
+    pub cache: bool,
+    /// ask the service to cache the unchanging part of the request (instructions, glossary)
+    pub prompt_cache: bool,
 }
 
 impl Default for AiSettings {
@@ -176,6 +180,8 @@ impl Default for AiSettings {
             context: true,
             edit: true,
             translate: TranslateSettings::default(),
+            cache: true,
+            prompt_cache: true,
         }
     }
 }
@@ -631,19 +637,80 @@ fn timeout(mode: &str) -> Duration {
     }
 }
 
-fn chat(ai: &AiSettings, mode: &str, system: &str, user: &str) -> Result<String, String> {
-    chat_with(ai, system, user, 2048, timeout(mode))
+fn chat(
+    ai: &AiSettings,
+    mode: &str,
+    system: &str,
+    extra: &str,
+    user: &str,
+) -> Result<String, String> {
+    chat_with(ai, system, extra, user, 2048, timeout(mode))
 }
 
+/// `system` is the unchanging part (instructions, glossary): with `prompt_cache` the service is
+/// asked to cache it; `extra` changes from request to request (recent phrases) and goes after it.
+/// With `cache`, an answer to the same system part and text comes from `ai_cache`.
 fn chat_with(
     ai: &AiSettings,
     system: &str,
+    extra: &str,
     user: &str,
     max_tokens: u32,
     wait: Duration,
 ) -> Result<String, String> {
     let model = resolve_model(ai)?;
+    // recent phrases are left out of the key on purpose: with them it would never match again
+    let key = ai
+        .cache
+        .then(|| crate::ai_cache::key(&[ai.provider.id(), &model, system, user]));
+    if let Some(k) = &key
+        && let Some(hit) = crate::ai_cache::get(k)
+    {
+        log::info!("ai: answer from the cache");
+        return Ok(hit);
+    }
+    let out = ask(ai, &model, system, extra, user, max_tokens, wait)?;
+    if let Some(k) = key
+        && !out.trim().is_empty()
+    {
+        crate::ai_cache::put(k, &out);
+    }
+    Ok(out)
+}
+
+fn joined(system: &str, extra: &str) -> String {
+    if extra.is_empty() {
+        system.to_string()
+    } else {
+        format!("{system}\n\n{extra}")
+    }
+}
+
+/// The system part as content blocks, the unchanging one marked for the service's cache.
+fn cached_blocks(system: &str, extra: &str) -> Value {
+    let mut blocks =
+        vec![json!({ "type": "text", "text": system, "cache_control": { "type": "ephemeral" } })];
+    if !extra.is_empty() {
+        blocks.push(json!({ "type": "text", "text": extra }));
+    }
+    Value::Array(blocks)
+}
+
+fn ask(
+    ai: &AiSettings,
+    model: &str,
+    system: &str,
+    extra: &str,
+    user: &str,
+    max_tokens: u32,
+    wait: Duration,
+) -> Result<String, String> {
     if ai.provider == Provider::Anthropic {
+        let system = if ai.prompt_cache {
+            cached_blocks(system, extra)
+        } else {
+            Value::String(joined(system, extra))
+        };
         // New Claude models (Opus 4.7+, Sonnet 5+, Opus 5.5) refuse `temperature` and always think:
         // no temperature, little thinking for speed, and room in max_tokens for the thinking itself
         let body = json!({
@@ -652,6 +719,13 @@ fn chat_with(
             "messages": [{ "role": "user", "content": user }],
         });
         let v = send(ai, "/messages", body, wait)?;
+        let read = v["usage"]["cache_read_input_tokens"].as_u64().unwrap_or(0);
+        let wrote = v["usage"]["cache_creation_input_tokens"]
+            .as_u64()
+            .unwrap_or(0);
+        if read + wrote > 0 {
+            log::info!("ai: prompt cache read {read}, written {wrote} tokens");
+        }
         let text: String = v["content"]
             .as_array()
             .map(|a| {
@@ -664,10 +738,23 @@ fn chat_with(
             .unwrap_or_default();
         Ok(text)
     } else {
-        let body = json!({
+        // OpenRouter passes cache marks on to Claude models; OpenAI, Gemini and the others cache a
+        // long enough prefix by themselves, and a stable key keeps OpenAI's requests together
+        let system_content = if ai.prompt_cache
+            && ai.provider == Provider::Openrouter
+            && model.starts_with("anthropic/")
+        {
+            cached_blocks(system, extra)
+        } else {
+            Value::String(joined(system, extra))
+        };
+        let mut body = json!({
             "model": model, "temperature": 0,
-            "messages": [{ "role": "system", "content": system }, { "role": "user", "content": user }],
+            "messages": [{ "role": "system", "content": system_content }, { "role": "user", "content": user }],
         });
+        if ai.prompt_cache && ai.provider == Provider::Openai {
+            body["prompt_cache_key"] = json!("dictt");
+        }
         let v = send(ai, "/chat/completions", body, wait)?;
         Ok(v["choices"][0]["message"]["content"]
             .as_str()
@@ -690,6 +777,8 @@ fn send(ai: &AiSettings, path: &str, mut body: Value, wait: Duration) -> Result<
             obj.remove("temperature")
         } else if low.contains("effort") || low.contains("output_config") {
             obj.remove("output_config")
+        } else if low.contains("prompt_cache_key") {
+            obj.remove("prompt_cache_key")
         } else {
             None
         };
@@ -700,9 +789,10 @@ fn send(ai: &AiSettings, path: &str, mut body: Value, wait: Duration) -> Result<
     }
 }
 
-fn with_context(system: String, earlier: &[String]) -> String {
+/// Recent phrases, sent after the unchanging part of the prompt.
+fn context_part(earlier: &[String]) -> String {
     if earlier.is_empty() {
-        return system;
+        return String::new();
     }
     let list = earlier
         .iter()
@@ -710,7 +800,7 @@ fn with_context(system: String, earlier: &[String]) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     format!(
-        "{system}\n\nПредыдущие фразы этого человека, по порядку (только чтобы понять тему, термины \
+        "Предыдущие фразы этого человека, по порядку (только чтобы понять тему, термины \
 и о чём речь; не повторяй их и не включай в ответ):\n{list}"
     )
 }
@@ -795,7 +885,7 @@ pub fn edit(s: &Settings, selected: &str, ask: &str) -> Result<String, String> {
         system += &g;
     }
     let user = format!("Выделенный текст:\n<<<\n{selected}\n>>>\n\nПросьба: {ask}");
-    let out = chat_with(&s.ai, &system, &user, 4096, PROCESS_TIMEOUT * 3)?;
+    let out = chat_with(&s.ai, &system, "", &user, 4096, PROCESS_TIMEOUT * 3)?;
     let out = out
         .trim()
         .trim_start_matches("<<<")
@@ -824,8 +914,8 @@ pub fn process(s: &Settings, text: &str, app: Option<&str>) -> Result<String, St
 fn process_with(s: &Settings, text: &str, mode: &str, keep: bool) -> Result<String, String> {
     let ai = &s.ai;
     let earlier = if ai.context { recent() } else { Vec::new() };
-    let system = with_context(system_prompt(ai, mode, &s.dictionary), &earlier);
-    let out = chat(ai, mode, &system, text)?;
+    let system = system_prompt(ai, mode, &s.dictionary);
+    let out = chat(ai, mode, &system, &context_part(&earlier), text)?;
     let out = strip_quotes(&out);
     if out.is_empty() {
         return Err("Пустой ответ".into());
@@ -1001,7 +1091,7 @@ pub fn summarize_meeting(ai: &AiSettings, input: &MeetingInput) -> Result<Meetin
     let total: usize = input.turns.iter().map(|t| t.chars().count() + 1).sum();
     if total <= MEETING_MAX_CHARS {
         let system = meeting_system(MEETING_FORMAT, input);
-        let out = chat_with(ai, &system, &input.turns.join("\n"), 4096, wait)?;
+        let out = chat_with(ai, &system, "", &input.turns.join("\n"), 4096, wait)?;
         let notes = parse_meeting(&out);
         return if notes.summary.is_empty() {
             Err("Пустой ответ".into())
@@ -1015,7 +1105,7 @@ pub fn summarize_meeting(ai: &AiSettings, input: &MeetingInput) -> Result<Meetin
     let mut me = None;
     let mut notes = String::new();
     for (i, chunk) in chunks.iter().enumerate() {
-        let out = chat_with(ai, &part_system, chunk, 2048, wait)?;
+        let out = chat_with(ai, &part_system, "", chunk, 2048, wait)?;
         let part = parse_meeting(&out);
         for (name, nums) in part.speakers {
             match speakers
@@ -1038,7 +1128,7 @@ pub fn summarize_meeting(ai: &AiSettings, input: &MeetingInput) -> Result<Meetin
         "Реплики пронумерованы.",
         "Вместо расшифровки — заметки по частям встречи, по порядку.",
     );
-    let out = chat_with(ai, &system, &notes, 4096, wait)?;
+    let out = chat_with(ai, &system, "", &notes, 4096, wait)?;
     let mut done = parse_meeting(&out);
     if done.summary.is_empty() {
         return Err("Пустой ответ".into());
@@ -1162,7 +1252,10 @@ pub fn test(s: &Settings) -> TestResult {
     let r = if mode == OFF {
         Ok(TEST_PHRASE.to_string())
     } else {
-        process_with(s, TEST_PHRASE, &mode, false)
+        // the check measures a real request, not a saved answer
+        let mut s = s.clone();
+        s.ai.cache = false;
+        process_with(&s, TEST_PHRASE, &mode, false)
     };
     let ms = t.elapsed().as_millis();
     match r {

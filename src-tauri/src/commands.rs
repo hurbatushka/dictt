@@ -384,3 +384,17 @@ pub fn meetings_folder(app: AppHandle) -> String {
 pub fn open_meeting(app: AppHandle, path: Option<String>) -> Result<(), String> {
     crate::meeting::open(&app, path.as_deref())
 }
+
+// ---- AI answer cache ----
+
+#[tauri::command]
+pub async fn ai_cache_count() -> usize {
+    tauri::async_runtime::spawn_blocking(crate::ai_cache::count)
+        .await
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn clear_ai_cache() {
+    crate::ai_cache::clear();
+}

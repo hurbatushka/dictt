@@ -116,6 +116,8 @@ type Commands = {
   has_ai_key: { args: { provider: AiProvider }; ret: boolean };
   list_ai_models: { args: { provider: AiProvider; baseUrl?: string }; ret: string[] };
   test_ai: { args: undefined; ret: AiTestResult };
+  ai_cache_count: { args: undefined; ret: number };
+  clear_ai_cache: { args: undefined; ret: undefined };
   running_apps: { args: undefined; ret: RunningApp[] };
   app_from_path: { args: { path: string }; ret: RunningApp | null };
   choose_app: { args: undefined; ret: RunningApp | null };
@@ -424,6 +426,8 @@ const fallbacks: {
   set_ai_key: async () => {},
   has_ai_key: async () => false,
   list_ai_models: async () => ["llama3.1:8b", "qwen2.5:72b", "deepseek-r1:7b"],
+  ai_cache_count: async () => 37,
+  clear_ai_cache: async () => {},
   test_ai: async () => ({ ok: false, ms: 0, message: "Только в приложении" }),
   app_from_path: async ({ path }) => {
     const file = path.split(/[\\/]/).pop() ?? "";
@@ -568,6 +572,8 @@ export const api = {
   listAiModels: (provider: AiProvider, baseUrl?: string) =>
     invoke("list_ai_models", { provider, baseUrl }),
   testAi: () => invoke("test_ai"),
+  aiCacheCount: () => invoke("ai_cache_count"),
+  clearAiCache: () => invoke("clear_ai_cache"),
   getHistory: (kind: HistoryKind) => invoke("get_history", { kind }),
   deleteHistoryItem: (kind: HistoryKind, id: number) => invoke("delete_history_item", { id, kind }),
   clearHistory: (kind: HistoryKind) => invoke("clear_history", { kind }),
