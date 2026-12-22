@@ -6,6 +6,11 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # the same floor as bundle.macOS.minimumSystemVersion in tauri.conf.json: without it only the release
+  # build targets old macOS, and code that needs a newer one passes here and fails there
+  MACOSX_DEPLOYMENT_TARGET: "10.15"
+
 jobs:
   check:
     strategy:
