@@ -141,6 +141,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     };
     let menu = build_menu(app, &mut st)?;
     *TRAY.lock().unwrap_or_else(|e| e.into_inner()) = Some(st);
+    // Windows does not recolor template icons for a light taskbar. Use the
+    // desktop artwork, including its dark background, so the white mark stays visible.
+    #[cfg(target_os = "windows")]
+    let icon = Image::from_bytes(include_bytes!("../icons/64x64.png"))?;
+    #[cfg(not(target_os = "windows"))]
     let icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     TrayIconBuilder::with_id("main")
         .icon_templated(icon)
