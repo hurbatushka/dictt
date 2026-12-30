@@ -1,6 +1,9 @@
-//! Submit edits as one batch with held modifiers temporarily released.
-//! SendInput preserves existing keyboard state; otherwise a held Win/Ctrl/Alt
+//! Submit edits as one batch with held modifiers released.
+//! SendInput preserves existing keyboard state; otherwise a held Win/Ctrl/Alt/AltGr
 //! can turn a text correction, newline or tab into a shell/application shortcut.
+//! Released modifiers are intentionally not re-pressed: re-pressing a held hotkey
+//! (especially AltGr, which Windows represents as fake LCtrl + RAlt) races with
+//! physical key-up and leaves modifiers stuck down system-wide.
 use std::sync::{Mutex, MutexGuard};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
@@ -66,14 +69,6 @@ fn protect(held: &[u16], edit: impl FnOnce(&mut Vec<INPUT>)) -> Vec<INPUT> {
         inputs.push(input);
     }
     edit(&mut inputs);
-    for &vk in held {
-        let mut input = virtual_key(vk, false);
-        input.Anonymous.ki.dwExtraInfo = MODIFIER_TAG;
-        inputs.push(input);
-    }
-    if menu {
-        click(&mut inputs, 0xE8);
-    }
     inputs
 }
 
@@ -167,8 +162,21 @@ mod tests {
                 }
             }
         }
-        assert_eq!(down, held);
+        assert!(down.is_empty(), "held modifiers must stay released after edit");
         assert_eq!(String::from_utf16(&text_units).unwrap(), "я🙂");
+    }
+
+    #[test]
+    fn altgr_modifiers_are_released_and_not_repressed() {
+        let held = [0xA2, 0xA5];
+        let inputs = protect(&held, |inputs| edit(inputs, 0, "ok"));
+        let modifier_events: Vec<(u16, bool)> = inputs
+            .iter()
+            .map(|i| unsafe { i.Anonymous.ki })
+            .filter(|k| MODIFIERS.contains(&k.wVk.0))
+            .map(|k| (k.wVk.0, k.dwFlags.contains(KEYEVENTF_KEYUP)))
+            .collect();
+        assert_eq!(modifier_events, vec![(0xA2, true), (0xA5, true)]);
     }
 
     #[test]
